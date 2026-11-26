@@ -31,6 +31,7 @@ class AlphaZeroBVNetwork(nn.Module):
         blocks_type,
         policy_type,
         value_type,
+        num_heads,
         ladder_flag=False,
     ):
         super(AlphaZeroBVNetwork, self).__init__()
@@ -46,7 +47,8 @@ class AlphaZeroBVNetwork(nn.Module):
         self.num_value_hidden_channels = num_value_hidden_channels
         self.discrete_value_size = discrete_value_size
 
-        self.num_head = 4
+        assert num_hidden_channels % num_heads == 0, "nn_num_hidden_channels must be divisible by nn_num_heads"
+        self.num_head = num_heads
         self.mlp_ratio = 2
         self.embed_kernel_size = embed_kernel_size
         self.blocks_type = blocks_type
