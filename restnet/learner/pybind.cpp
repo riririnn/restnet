@@ -63,6 +63,7 @@ PYBIND11_MODULE(restnet_py, m)
     m.def("get_nn_discrete_value_size", []() { return kEnvInstance->getDiscreteValueSize(); });
     m.def("get_nn_type_name", []() { return config::nn_type_name; });
     m.def("get_nn_embed_kernel_size", []() { return transformer::nn_embed_kernel_size; });
+    m.def("get_nn_num_heads", []() { return transformer::nn_num_heads; });
     m.def("get_nn_blocks_type", []() { return transformer::nn_blocks_type; });
     m.def("get_nn_policy_type", []() { return transformer::nn_policy_type; });
     m.def("get_nn_value_type", []() { return transformer::nn_value_type; });
