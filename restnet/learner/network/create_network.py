@@ -21,6 +21,7 @@ def create_network(
     policy_type,
     value_type,
     bv_flag,
+    num_heads,
     ladder_flag=False,
 ):
 
@@ -43,6 +44,7 @@ def create_network(
                 blocks_type,
                 policy_type,
                 value_type,
+                num_heads,
                 ladder_flag,
             )
         else:
@@ -62,6 +64,7 @@ def create_network(
                 blocks_type,
                 policy_type,
                 value_type,
+                num_heads,
             )
     else:
         assert False
