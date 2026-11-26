@@ -32,6 +32,7 @@ void ModeHandler::runZeroTrainingName()
     std::cout << Environment().name()                                                                               // name for environment
               << "_" << (minizero::config::actor_use_gumbel ? "g" : "") << minizero::config::nn_type_name[0] << "z" // network & training algorithm
               << "_" << getBlockRepresentation()
+              << (transformer::nn_num_heads != 4 ? "_h" + std::to_string(transformer::nn_num_heads) : "") // 4 heads keep the old names
               << "_" << transformer::nn_policy_type
               << "_" << transformer::nn_value_type
               << "_n" << minizero::config::actor_num_simulation // number of simulations
