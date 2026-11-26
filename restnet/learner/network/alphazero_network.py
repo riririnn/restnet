@@ -26,6 +26,7 @@ class AlphaZeroNetwork(nn.Module):
         blocks_type,
         policy_type,
         value_type,
+        num_heads,
     ):
         super(AlphaZeroNetwork, self).__init__()
         self.game_name = game_name
@@ -40,7 +41,8 @@ class AlphaZeroNetwork(nn.Module):
         self.num_value_hidden_channels = num_value_hidden_channels
         self.discrete_value_size = discrete_value_size
 
-        self.num_head = 4
+        assert num_hidden_channels % num_heads == 0, "nn_num_hidden_channels must be divisible by nn_num_heads"
+        self.num_head = num_heads
         self.mlp_ratio = 2
         self.embed_kernel_size = embed_kernel_size
         self.blocks_type = blocks_type
