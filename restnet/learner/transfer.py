@@ -60,6 +60,7 @@ def load_model(game_type, old_pkl, new_save_path):
         restnet_py.get_nn_policy_type(),
         restnet_py.get_nn_value_type(),
         restnet_py.get_nn_bv_flag(),
+        restnet_py.get_nn_num_heads(),
     )
     device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
     network.to(device)
