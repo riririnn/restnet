@@ -78,6 +78,7 @@ class Model:
             restnet_py.get_nn_policy_type(),
             restnet_py.get_nn_value_type(),
             restnet_py.get_nn_bv_flag(),
+            restnet_py.get_nn_num_heads(),
         )
         self.network.to(self.device)
         self.optimizer = optim.SGD(
