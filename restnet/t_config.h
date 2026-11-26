@@ -8,6 +8,7 @@ namespace transformer {
 extern std::string learner_lr_decay_steps;
 extern float learner_lr_decay_gamma;
 extern int nn_embed_kernel_size;
+extern int nn_num_heads;
 extern std::string nn_blocks_type;
 extern std::string nn_policy_type;
 extern std::string nn_value_type;
