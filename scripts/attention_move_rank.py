@@ -1056,12 +1056,13 @@ def main_shogi(argv):
             print("== %s  drops %d  value: rises %.3f (current position only), %.3f (every position); mean %+.3f, %+.3f" % (
                 model_path, len(h["v0"]), (h["v_cur"] > h["v0"]).mean(), (h["v_all"] > h["v0"]).mean(),
                 (h["v_cur"] - h["v0"]).mean(), (h["v_all"] - h["v0"]).mean()))
-            for r in rows[-len(blocks) * 4:]:
+            heads = h["conc"].shape[1] // len(blocks)
+            for r in rows[-len(blocks) * heads:]:
                 print("  T%-2d H%d conc %4d/%d | current only: median %.3f, top/bottom quarter %.3f / %.3f, >1 %.3f, max %.2f, rank corr %+.2f"
                       " | every: median %.3f, top/bottom quarter %.3f / %.3f, max %.2f, rank corr %+.2f" % (
-                          r["t_block"], r["head"], r["concentrated"], r["positions"], np.median(h["cur"][:, r["t_block"] * 4 + r["head"] - 5]),
-                          r["cur_median_top_quarter"], r["cur_median_bottom_quarter"], (h["cur"][:, r["t_block"] * 4 + r["head"] - 5] > 1).mean(),
-                          r["cur_max"], r["cur_rank_corr"], np.median(h["all"][:, r["t_block"] * 4 + r["head"] - 5]),
+                          r["t_block"], r["head"], r["concentrated"], r["positions"], np.median(h["cur"][:, (r["t_block"] - 1) * heads + r["head"] - 1]),
+                          r["cur_median_top_quarter"], r["cur_median_bottom_quarter"], (h["cur"][:, (r["t_block"] - 1) * heads + r["head"] - 1] > 1).mean(),
+                          r["cur_max"], r["cur_rank_corr"], np.median(h["all"][:, (r["t_block"] - 1) * heads + r["head"] - 1]),
                           r["all_median_top_quarter"], r["all_median_bottom_quarter"], r["all_max"], r["all_rank_corr"]), flush=True)
                 print_reach(r)
         return write_csv(rows, out)
@@ -1078,7 +1079,8 @@ def main_shogi(argv):
             if not t_blocks:
                 print(model_path, "has no T block")
                 continue
-            for off in [None] + [(b, h) for b in range(len(t_blocks)) for h in range(4)]:
+            heads = next(v.shape[1] for k, v in ts.state_dict().items() if k.endswith("relative_bias_table"))
+            for off in [None] + [(b, h) for b in range(len(t_blocks)) for h in range(heads)]:
                 res = run_shogi(model_path, cached, "cuda" if torch.cuda.is_available() else "cpu", off=off)
                 pol = res[1]
                 rows.append({"model": model_path, "block": 0 if off is None else t_blocks[off[0]] + 1, "head": 0 if off is None else off[1] + 1,
