@@ -801,6 +801,116 @@ def head_statistics(per_orient=10000, seed=5, block=5, head=3):
     return str(out), note
 
 
+def lion_controls(seeds=(5, 6, 7, 8), heads=((5, 3), (4, 2)), per_orient=10000):
+    """head_statistics' questions on its positions (the same draw per seed), with the simple baselines of
+    mdfolder/attention_map.md (the paper's 11-11 code was not kept): a legal lion destination at random, a legal
+    lion destination no opponent piece (lion included) can step onto at random (a legal one when there is
+    none), an opponent piece other than the lion next to the own lion at random, and the head's position bias
+    alone. 6T's heads (block, head); the numbers as text."""
+    import time
+    import numpy as np
+    import torch
+    import dobutsu_all_agreement as A
+    from attention_presets import PART, TOTAL, dobutsu_move, threats, STEPS
+    from attention_move_rank import bias_attention
+    path = dict(attention_arch_choices())["6T"]
+    net, _, layers, _ = attention_net(path)
+    model = A.load(path, "cpu")
+    keys = {"block %d head %d" % (b, h): (layers.index(b - 1), h - 1) for b, h in heads}
+    bias = bias_attention(net)   # per T block: (heads, 12, 12) in the network's squares
+
+    def reach(board, target, side):   # threats() with the lion included
+        out = []
+        for s, p in enumerate(board):
+            if p == 0 or np.sign(p) != side:
+                continue
+            for dr, dc in STEPS[abs(p)]:
+                r, c = s // 3 + (dr if side > 0 else -dr), s % 3 + dc
+                if 0 <= r < 4 and 0 <= c < 3 and r * 3 + c == target:
+                    out.append(s)
+        return out
+
+    lines = ["v2 6T (%s); positions as head_statistics (both orientations, %d each); from the side to move's lion. "
+             "random legal: a legal lion destination at random; random safe: a legal lion destination no opponent piece (lion included) can step onto, "
+             "or a legal one when there is none; random adjacent: an opponent piece other than the lion next to the own lion; bias only: the head's position bias alone" % (path, per_orient)]
+    for seed in seeds:
+        t0 = time.time()
+        rng = np.random.default_rng(seed)
+        parts = []
+        for folder in ("full", "full_o2"):
+            index = np.sort(rng.choice(TOTAL, per_orient, replace=False))
+            r = np.concatenate([np.array(np.memmap("%s/%s/part_%03d.bin" % (RECORDS, folder, part), dtype=A.RECORD, mode="r")[index[(index // PART) == part] - part * PART])
+                                for part in np.unique(index // PART)])
+            parts.append(r[(r["count"] > 0) | (r["value"] != -1)])
+        r = np.concatenate(parts)
+        x = A.features(r, "cpu")
+        with torch.no_grad():
+            att = [net.get_attn_table(x[s:s + 2048])["att_table"] for s in range(0, len(r), 2048)]
+        tops = {h: torch.cat([a[k][:, hd] for a in att]).argmax(-1).numpy() for h, (k, hd) in keys.items()}
+        btop = {h: bias[k][hd].argmax(-1).numpy() for h, (k, hd) in keys.items()}
+        pick = A.choose(model, r, "cpu")
+        kinds = A.kind(r)
+        legal, best = A.bits(r["legal"]).numpy(), A.bits(r["best"]).numpy()
+        acc = {}
+
+        def add(q, hit, base=None, extra=None):
+            d = acc.setdefault(q, {"n": 0, "base": 0.0, **{h: 0 for h in keys}, **{k: 0.0 for k in (extra or {})}})
+            d["n"] += 1
+            for h, v in hit.items():
+                d[h] += v
+            if base is not None:
+                d["base"] += base
+            for k, v in (extra or {}).items():
+                d[k] += v
+        n_in = 0
+        for i in range(len(r)):
+            b = r["board"][i]
+            me = 1 if r["turn"][i] == 1 else -1
+            black = me == 1
+            if not (b == 5 * me).any():
+                continue
+            n_in += 1
+            lion = int(np.argmax(b == 5 * me))
+            opp = int(np.argmax(b == -5 * me)) if (b == -5 * me).any() else None
+            ln = net_square(lion, black)
+            top = {h: net_square(int(tops[h][i, ln]), black) for h in keys}
+            tb = {h: net_square(int(btop[h][ln]), black) for h in keys}
+            dest = {SQUARES.index(dobutsu_move(int(a), black)[-2:]) for a in np.nonzero(legal[i])[0] if a >= 36 and (a - 36) // 8 == ln}
+            good = {SQUARES.index(dobutsu_move(int(a), black)[-2:]) for a in np.nonzero(best[i])[0] if a >= 36 and (a - 36) // 8 == ln}
+            safe = {d for d in dest if not reach(b, d, -me)} or dest
+            k = int(kinds[i])
+            if k == 1:
+                add("opponent lion | can be taken", {h: top[h] == opp for h in keys}, extra={"bias " + h: tb[h] == opp for h in keys})
+                if max(abs(lion // 3 - opp // 3), abs(lion % 3 - opp % 3)) > 1:
+                    add("opponent lion | can be taken, lions not next to each other", {h: top[h] == opp for h in keys})
+                add("opponent lion | can be taken, policy %s" % ("best" if best[i][int(pick[i])] else "not best"), {h: top[h] == opp for h in keys})
+            else:
+                add("opponent lion | cannot be taken", {h: top[h] == opp for h in keys}, extra={"bias " + h: tb[h] == opp for h in keys})
+            if good and k != 3:
+                add("best lion destination | all (figure 5)", {h: top[h] in good for h in keys}, len(good & dest) / len(dest))
+            if good and k in (0, 2):
+                add("best lion destination | lion cannot be taken", {h: top[h] in good for h in keys}, len(good & dest) / len(dest),
+                    {"random safe": len(good & safe) / len(safe), **{"bias " + h: tb[h] in good for h in keys}})
+            if good and k == 3:
+                add("longest resistance (figure 5)", {h: top[h] in good for h in keys}, len(good & dest) / len(dest),
+                    {"random safe": len(good & safe) / len(safe), **{"bias " + h: tb[h] in good for h in keys}})
+            if k != 1:
+                checking = set(threats(b, lion, -me))
+                if checking:
+                    adj = {s for s in range(12) if s != lion and max(abs(s // 3 - lion // 3), abs(s % 3 - lion % 3)) == 1 and np.sign(b[s]) == -me and abs(b[s]) != 5}
+                    add("checking piece (figure 5)", {h: top[h] in checking for h in keys}, len(checking & adj) / len(adj))
+                    if adj - checking:
+                        add("checking piece | checking and other opponent pieces next to the lion", {h: top[h] in checking for h in keys}, len(checking & adj) / len(adj))
+        lines.append("\nseed %d: %d positions with the own lion on the board (%.0f s)" % (seed, n_in, time.time() - t0))
+        for q, d in acc.items():
+            n = d["n"]
+            cells = "  ".join("%s %.1f%%" % (h, 100 * d[h] / n) for h in keys)
+            more = "  ".join("%s %.1f%%" % (kk, 100 * d[kk] / n) for kk in d if kk.startswith("bias ") or kk == "random safe")
+            base = "  random legal / random adjacent %.1f%%" % (100 * d["base"] / n) if d["base"] else ""
+            lines.append("  %-72s n %6d  %s%s  %s" % (q, n, cells, base, more))
+    return "\n".join(lines)
+
+
 def drop_figure(path, rec, label, bare=False):
     """For each kind of piece the side to move holds, the policy's probability of dropping
     it on each square, as a board (rings: the best drops of the complete analysis); a PNG path."""
