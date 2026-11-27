@@ -843,7 +843,7 @@ def visualize_rollout(
 
     Self-attention (diagonal) is removed and rows are renormalised so that
     cross-square attention is visible instead of being hidden by the large
-    self-weight from the residual.  Values are then clipped at the 99th percentile for contrast.
+    self-weight from the residual.  The colour scale is the figure's minimum to maximum.
 
     source_square = None        → show average attention received per square
     source_square = (row, col)  → show the rollout weights from that square
@@ -877,19 +877,18 @@ def visualize_rollout(
 
     attn_map = _disp_map(attn_map, flip)
 
-    # Clip at 99th percentile so a few squares with large values do not make the rest hard to see
-    vmax = float(np.percentile(attn_map, 99))
-    vmax = max(vmax, 1e-12)
+    vmin = float(attn_map.min())
+    vmax = max(float(attn_map.max()), vmin + 1e-12)
 
     fig, ax = plt.subplots(figsize=(5, 5))
     ax.set_facecolor("#F0D9B5")
-    im = ax.imshow(attn_map, cmap="YlOrRd", origin="upper", vmin=0.0, vmax=vmax,
+    im = ax.imshow(attn_map, cmap="YlOrRd", origin="upper", vmin=vmin, vmax=vmax,
                    alpha=0.80)
     _draw_board_grid(ax, line_color="#5a3a1a")
     _draw_piece_overlay(ax, board_state, flip=flip)
     ax.set_title(title, fontsize=10)
     _set_subtitle(ax, _board_subtitle(board_info))
-    plt.colorbar(im, ax=ax, label="Attention weight (clipped p99)", fraction=0.046, pad=0.04)
+    plt.colorbar(im, ax=ax, label="Attention weight", fraction=0.046, pad=0.04)
 
     if disp_sq is not None:
         disp_r, disp_c = disp_sq
