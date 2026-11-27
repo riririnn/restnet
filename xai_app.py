@@ -377,7 +377,7 @@ def _best_figure(model_path, which, k, h, n, scale):
     model_move = which in EXAMPLE_FILES or which in (BEST_PREMATE, BEST_BLUNDER)
     fig = visualize_single_head(raw, (a // 9, a % 9), layer_idx=k, head_idx=h, board_state=feats[n:n + 1], scale=scale,
                                 moves=[(usi, label.split("　")[-1], "k" if model_move else "#2ca02c", model_move)],
-                                title_note="（打つ先、駒のないマス）" if b is None else "")
+                                title_note="（打つ先，駒のないマス）" if b is None else "")
     return _fig_to_pil(fig)
 
 
@@ -858,7 +858,7 @@ with gr.Blocks(title="ResTNet XAI") as demo:
                         subtract_uniform=subtract_uniform,
                         scale="ratio" if scale_mode.startswith("均等") else "minmax",
                         moves=marks,
-                        title_note="（打つ先、駒のないマス）" if "*" in usi_move else "",
+                        title_note="（打つ先，駒のないマス）" if "*" in usi_move else "",
                     )
                 )
                 if rollout_mat is not None:
