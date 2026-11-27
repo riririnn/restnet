@@ -64,6 +64,7 @@ def load_model(model_dir):
                              restnet_py.get_nn_policy_type(),
                              restnet_py.get_nn_value_type(),
                              restnet_py.get_nn_bv_flag(),
+                             restnet_py.get_nn_num_heads(),
                              ladder_flag=True)
 
     device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")

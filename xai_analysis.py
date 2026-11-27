@@ -58,6 +58,9 @@ def load_python_model(model_path: str, device: str = "cpu"):
     discrete_value_size  = ts.get_discrete_value_size()
     blocks_type          = ts.blocks_type
     game_name            = ts.get_game_name()
+    # one column per head; a network without T blocks has no table, and the count does not matter
+    tables = [v for k, v in state_dict.items() if k.endswith("relative_bias_table")]
+    num_heads = tables[0].shape[1] if tables else 4
 
     # Resolve policy / value head types from the first block name in state_dict
     # (simpler: read from config, but we infer from the known blocks_type here)
@@ -90,6 +93,7 @@ def load_python_model(model_path: str, device: str = "cpu"):
         blocks_type=blocks_type,
         policy_type=policy_type,
         value_type=value_type,
+        num_heads=num_heads,
     )
     model.load_state_dict(state_dict)
     model.eval()
