@@ -338,6 +338,8 @@ def integrated_gradients_inputs(model, board_state, target="value", action_idx=N
     (C, H, W). Summed over every input it equals output(input) - output(baseline) up to the
     Riemann sum. `target` is "value" (times `sign`, to read it from the side to move) or "policy"
     (the probability of action_idx)."""
+    if target != "value" and action_idx is None:
+        raise ValueError("the policy needs action_idx: without it the sum of all the probabilities (always 1) would be explained")
     x = board_state.float()
     base = torch.zeros_like(x) if baseline is None else baseline.float()
     alphas = torch.linspace(0.0, 1.0, steps + 1, device=x.device).view(-1, 1, 1, 1)
