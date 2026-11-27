@@ -1069,8 +1069,9 @@ def draw_move(ax, move, color, dashed, bare=False):
     from matplotlib.patches import Rectangle
     t = SQUARES.index(move[-2:])
     style = "--" if dashed else "-"
-    if "*" in move:   # inside the square, so it shows beside the query's black frame on the same square
-        ax.add_patch(Rectangle((t % 3 - 0.36, t // 3 - 0.36), 0.72, 0.72, fill=False, edgecolor=color,
+    if "*" in move:   # inside the square, so it shows beside the query's black frame on the same square;
+        h = 0.27 if dashed else 0.39   # the model's drop (dashed) inside the best drop's frame, so both show on one square
+        ax.add_patch(Rectangle((t % 3 - h, t // 3 - h), 2 * h, 2 * h, fill=False, edgecolor=color,
                                lw=2.5 if bare else 1.8, linestyle=style, zorder=4))
         return
     f = SQUARES.index(move[:2])
