@@ -623,35 +623,6 @@ def _draw_hand_pieces(ax, data, num_ch: int, fp_kwargs: dict):
             fontsize=8 * _WORDS, color="#1a0a00", clip_on=False, zorder=5, **fp_kwargs)
 
 
-def visualize_hand_attention_change(raw_with, raw_given, source_square, board_state=None,
-                                    piece_label=""):
-    """Every T block and head: how the weights from the source square change when one
-    dropped piece is given to the other side (weights now minus weights after giving it,
-    times 81). White is no change; red, more; blue, less; on a fixed scale of +-1.5, as in
-    the dobutsu viewer, so a head that hardly changes stays white."""
-    from matplotlib.colors import LinearSegmentedColormap, TwoSlopeNorm
-    r, c = source_square
-    token = r * 9 + c
-    flip = _is_white_to_move(board_state)
-    disp_r, disp_c = _disp_sq(r, c, flip, 9)
-    blocks, heads = len(raw_with), raw_with[0].shape[0]
-    fig, axes = plt.subplots(blocks, heads, figsize=(3.2 * heads + 1, 3.3 * blocks), squeeze=False)
-    cmap = LinearSegmentedColormap.from_list("change", ["#2a78d6", "#ffffff", "#c8402a"])
-    norm = TwoSlopeNorm(vmin=-1.5, vcenter=0, vmax=1.5)
-    for k in range(blocks):
-        for h in range(heads):
-            ax = axes[k][h]
-            d = (raw_with[k][h, token] - raw_given[k][h, token]) * 81
-            im = ax.imshow(_disp_map(d.reshape(9, 9), flip), cmap=cmap, norm=norm, origin="upper")
-            _draw_board_grid(ax, line_color="#5a3a1a")
-            _draw_piece_overlay(ax, board_state, flip=flip)
-            ax.add_patch(mpatches.Rectangle((disp_c - 0.5, disp_r - 0.5), 1, 1,
-                                            linewidth=2.5, edgecolor="k", facecolor="none", zorder=5))
-            ax.set_title("第%dTブロック　第%dヘッド　増 %+.2f／減 %+.2f" % (k + 1, h + 1, d.max(), d.min()), fontsize=9)
-    fig.colorbar(im, ax=axes, shrink=0.6, label="比の差（持っている − %s を相手に1枚渡した）" % piece_label)
-    return fig
-
-
 def visualize_drop_policy(probs, board_state=None, marks=None, model_marks=None):
     """For the kinds of piece given, the policy's probability of dropping it on each square, as a
     board, the probability written where it is 0.01 or more. probs: {label: 81 values in the
