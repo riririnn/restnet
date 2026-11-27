@@ -666,6 +666,11 @@ with gr.Blocks(title="ResTNet XAI") as demo:
                     value="指定した手（詰将棋の正解手、または棋譜で指された手）",
                     label="IG — Policy の説明対象",
                 )
+                tsume_ig_base_in = gr.Radio(
+                    choices=["全部 0", "駒と持ち駒を 0（同じ局面の回数・手番・手数は残す）"],
+                    value="全部 0",
+                    label="IG の基準",
+                )
                 with gr.Row():
                     tsume_ig_value_out  = gr.Image(label="IG — Value（手番側から見た勝ちやすさ）", type="pil")
                     tsume_ig_policy_out = gr.Image(label="IG — Policy（選んだ手）", type="pil")
@@ -712,7 +717,7 @@ with gr.Blocks(title="ResTNet XAI") as demo:
 
         def _run_tsume(model_path, sfen, usi_move, use_gpu, layer_idx, head_idx,
                        subtract_uniform, scale_mode, ig_policy_target,
-                       board_source, sgf_path, conf_path, game_idx, move_idx):
+                       board_source, sgf_path, conf_path, game_idx, move_idx, ig_baseline="全部 0"):
             import sys, os
             sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
             sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "scripts"))
@@ -872,11 +877,11 @@ with gr.Blocks(title="ResTNet XAI") as demo:
             ig_policy_img = None
             ig_parts = [None] * 4   # value board, value bars, policy board, policy bars
             try:
-                # the inputs that raise (red) or lower (blue) the output, from the all-zero input;
+                # the inputs that raise (red) or lower (blue) the output, from the chosen baseline (IG の基準);
                 # the hand pieces, which have no square, as bars (xai_analysis.visualize_ig_parts)
                 from xai_analysis import (integrated_gradients_inputs, ig_parts_9x9, visualize_ig_parts,
                                           _draw_moves, _draw_board_grid, _draw_piece_overlay, _disp_map,
-                                          _is_white_to_move, usi_kanji)
+                                          _is_white_to_move, usi_kanji, pieces_removed, SHOGI_PIECE_PLANES)
                 flip = _is_white_to_move(board_state)
                 gote_drop = flip and any(m[0][1] == "*" for m in marks)
 
@@ -891,12 +896,16 @@ with gr.Blocks(title="ResTNet XAI") as demo:
                                                           piece_overlay=overlay, flip=gote_drop, part=part))
 
                 bs_cpu0 = board_state.cpu()
-                ig_v = integrated_gradients_inputs(py_model, bs_cpu0, target="value")
+                removed = ig_baseline.startswith("駒と持ち駒")
+                base = pieces_removed(bs_cpu0, SHOGI_PIECE_PLANES) if removed else torch.zeros_like(bs_cpu0)
+                base_name = "駒と持ち駒を 0" if removed else "全部 0"
+                ig_v = integrated_gradients_inputs(py_model, bs_cpu0, target="value", baseline=base)
                 with torch.no_grad():
-                    gap = float(py_model(bs_cpu0)["value"]) - float(py_model(torch.zeros_like(bs_cpu0))["value"])
-                log.append("IG-value: sum %+.4f, output - output(zero input) %+.4f" % (ig_v.sum(), gap))
-                ig_value_img = ig_figure(ig_v, "IG：value（手番側から見た勝ちやすさ）")
-                ig_parts[0:2] = [ig_figure(ig_v, "IG：value（手番側から見た勝ちやすさ）", p) for p in ("board", "bars")]
+                    gap = float(py_model(bs_cpu0)["value"]) - float(py_model(base)["value"])
+                log.append("IG-value (baseline: %s): sum %+.4f, output - output(baseline) %+.4f" % (base_name, ig_v.sum(), gap))
+                v_title = "IG（基準：%s）：value（手番側から見た勝ちやすさ）" % base_name
+                ig_value_img = ig_figure(ig_v, v_title)
+                ig_parts[0:2] = [ig_figure(ig_v, v_title, p) for p in ("board", "bars")]
 
                 # policy target: the specified correct move, or the model's own top move
                 action_idx = None
@@ -911,9 +920,9 @@ with gr.Blocks(title="ResTNet XAI") as demo:
                         action_idx = int(py_model(bs_cpu0)["policy"][0].argmax())
                 from shogi_coords import action_id_to_usi as _aid2usi
                 mv_usi = _aid2usi(int(action_idx), is_black)
-                ig_p = integrated_gradients_inputs(py_model, bs_cpu0, target="policy", action_idx=action_idx)
-                log.append("IG-policy: %s, sum %+.4f" % (mv_usi, ig_p.sum()))
-                mv_title = "IG：policy（%sの確率）" % usi_kanji(mv_usi, board_state, is_black)   # as the paper writes it
+                ig_p = integrated_gradients_inputs(py_model, bs_cpu0, target="policy", action_idx=action_idx, baseline=base)
+                log.append("IG-policy (baseline: %s): %s, sum %+.4f" % (base_name, mv_usi, ig_p.sum()))
+                mv_title = "IG（基準：%s）：policy（%sの確率）" % (base_name, usi_kanji(mv_usi, board_state, is_black))   # as the paper writes it
                 ig_policy_img = ig_figure(ig_p, mv_title)
                 ig_parts[2:4] = [ig_figure(ig_p, mv_title, p) for p in ("board", "bars")]
 
@@ -1030,7 +1039,7 @@ with gr.Blocks(title="ResTNet XAI") as demo:
                     tsume_gpu_in, tsume_layer_sl, tsume_head_sl, tsume_subunif_in,
                     tsume_scale_in, tsume_ig_target_in,
                     tsume_board_source_in, tsume_sgf_path_in, tsume_conf_path_in,
-                    tsume_game_idx_in, tsume_move_idx_in],
+                    tsume_game_idx_in, tsume_move_idx_in, tsume_ig_base_in],
             outputs=[tsume_attn_out, tsume_rollout_out,
                      tsume_ig_value_out, tsume_ig_policy_out,
                      tsume_occ_value_out, tsume_occ_policy_out, tsume_hand_out,

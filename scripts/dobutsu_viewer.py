@@ -969,9 +969,10 @@ def draw_move(ax, move, color, dashed, bare=False):
                                 linestyle=style, shrinkA=6, shrinkB=6, mutation_scale=18))
 
 
-def ig_figure(path, rec, action, label, bare=False, parts=False):
+def ig_figure(path, rec, action, label, bare=False, parts=False, baseline="zero"):
     """Integrated Gradients of the value (from the side to move) and of the probability of
-    `action`, from the all-zero input: the pieces on the board as maps (red raises the output,
+    `action`, from the all-zero input (baseline "zero") or from the input with the pieces and the hand
+    pieces at 0 and the repetition and turn planes kept (baseline "removed"): the pieces on the board as maps (red raises the output,
     blue lowers it, one scale per map), the hand pieces as bars; a PNG path. With `parts`, the
     three panels as three PNG paths instead (value, the move's probability, the bars), each one
     column of the paper wide."""
@@ -984,17 +985,20 @@ def ig_figure(path, rec, action, label, bare=False, parts=False):
     import dobutsu_all_agreement as A
     from attention_presets import dobutsu_move
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-    from xai_analysis import integrated_gradients_inputs
+    from xai_analysis import DOBUTSU_PIECE_PLANES, integrated_gradients_inputs, pieces_removed
     plt.rcParams["font.family"] = ["IPAMincho", "DejaVu Sans"]
     model = A.load(path, "cpu")
     x, board, hands, black = position_input([], rec)
+    assert baseline in ("zero", "removed"), baseline
+    base = pieces_removed(x, DOBUTSU_PIECE_PLANES) if baseline == "removed" else None
+    base_name = {"zero": "全部 0", "removed": "駒と持ち駒を 0"}[baseline]
     best = [dobutsu_move(int(a), black) for a in np.nonzero(A.bits(rec["best"])[0].numpy())[0]]
     own = dobutsu_move(int(action), black)
     cmap = LinearSegmentedColormap.from_list("ig", ["#2a78d6", "#ffffff", "#c8402a"])
     said = ("%s の確率" % own if "*" not in own   # a drop as the paper writes it: ▲キ a3 打
             else "%s%s %s 打の確率" % ("▲" if black else "△", PIECES[own[0].lower()][0], own[2:]))
     targets = (("value", "value\n（手番側から見た勝ちやすさ）"), ("policy", "policy\n（%s）" % said))   # two lines: a narrow board
-    igs = [integrated_gradients_inputs(model, x, target=t, action_idx=int(action)) for t, _ in targets]
+    igs = [integrated_gradients_inputs(model, x, target=t, action_idx=int(action), baseline=base) for t, _ in targets]
     bars = [(ig[12:15].sum((1, 2)), ig[15:18].sum((1, 2)), float(ig[10:12].sum() + ig[18:].sum())) for ig in igs]
     zoom = 1.5 if bare else 1   # the paper prints these figures at about half size: words (not pieces) 1.5 times as large
 
@@ -1018,7 +1022,7 @@ def ig_figure(path, rec, action, label, bare=False, parts=False):
         ax.set_yticks(range(4))
         ax.set_yticklabels(["4", "3", "2", "1"])
         ax.tick_params(labelsize=(13 if bare else 9) * zoom)
-        ax.set_title("IG：" + title, fontsize=(11 if bare else 9) * zoom)
+        ax.set_title("IG（基準：%s）：" % base_name + title, fontsize=(11 if bare else 9) * zoom)
         fig.colorbar(im, ax=ax, shrink=0.8).ax.tick_params(labelsize=10 * zoom)
 
     def draw_bars(bx):
@@ -1054,10 +1058,10 @@ def ig_figure(path, rec, action, label, bare=False, parts=False):
             fig, ax = plt.subplots(figsize=(3.82, 4.25))   # the squares about as large as with smaller words
             draw_board(fig, ax, ig, title)
             legend(fig, 0.5)
-            outs.append(save(fig, "ig_%s.png" % target))
+            outs.append(save(fig, "ig_%s_%s.png" % (target, baseline)))
         fig, bx = plt.subplots(figsize=(5.9, 5.65))   # as wide as the legend below, the bars at least as large as before
         draw_bars(bx)
-        outs.append(save(fig, "ig_bars.png"))
+        outs.append(save(fig, "ig_bars_%s.png" % baseline))
         return outs
     fig, axes = plt.subplots(1, 3, figsize=(10.5, 3.9), gridspec_kw={"width_ratios": [1, 1, 1.3]})
     for ax, ig, (_, title) in zip(axes, igs, targets):
@@ -1066,7 +1070,7 @@ def ig_figure(path, rec, action, label, bare=False, parts=False):
     legend(fig, 0.35)
     if not bare:
         fig.suptitle("%s　%s" % (Path(path).parts[-3], label), fontsize=9)
-    return save(fig, "ig.png")
+    return save(fig, "ig_%s.png" % baseline)
 
 
 def square_lines(ax):
