@@ -31,7 +31,11 @@ engines/
 usi_matches/
 CLAUDE.md
 usi_matches_server/
-# GPW: someone else's paper, an old copy of paper.tex; the submitted figures are kept
-gpw_paper/IPSJ-GPWS2025001.pdf
-gpw_paper/paper copy.tex
-!gpw_paper/figs/*.png
+# notes, papers, figures and personal files: kept on this PC only (2026-11-27)
+mdfolder/
+gpw_paper/
+gpw_abstract/
+attention/
+/latexmkrc
+/*.jpg
+/*.pdf
