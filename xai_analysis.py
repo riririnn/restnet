@@ -783,7 +783,7 @@ def visualize_ig(
 ) -> plt.Figure:
     """
     Heatmap of a (9, 9) IG attribution map.
-    Red = positive attribution (raises the target), Blue = negative.
+    Red = positive attribution (raises the target), Blue = negative, on one symmetric scale.
     Pass board_state (1,C,H,W) tensor to overlay piece kanji.
     Pass board_info dict (from load_board_from_sgf) to add SGF/move subtitle.
     mark_from / mark_to : tensor-frame (row, col) of the explained move's origin
@@ -794,15 +794,13 @@ def visualize_ig(
     fig, ax = plt.subplots(figsize=(5, 5))
     ax.set_facecolor("#F0D9B5")  # shogi board wood color
 
-    # Clip negative values: for policy explanation, negative attribution (lowers the
-    # target move) is less informative than positive (raises it). Show only positive values
-    # in red so that occupied squares are clearly visible against the tan background.
-    pos = np.clip(attribution, 0, None)
+    # Both signs, on one symmetric scale (red raises the output, blue lowers it), as visualize_ig_parts;
+    # until 11-17 the negative values were clipped away.
     # Convert tensor frame → standard display (先手 bottom, 1筋 right).
     flip = _is_white_to_move(board_state)
-    pos = _disp_map(pos, flip)
-    vmax = pos.max() + 1e-9
-    im = ax.imshow(pos, cmap="Reds", vmin=0, vmax=vmax,
+    pos = _disp_map(attribution, flip)
+    vmax = np.abs(pos).max() + 1e-9
+    im = ax.imshow(pos, cmap="RdBu_r", vmin=-vmax, vmax=vmax,
                    origin="upper", alpha=0.80)
     _draw_board_grid(ax)
     _draw_piece_overlay(ax, board_state, flip=flip)
