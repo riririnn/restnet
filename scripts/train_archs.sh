@@ -201,9 +201,9 @@ run_list() {
         read -r run config workers _ <<<"$line"
         [[ -z $run || $run == \#* ]] && continue
         local base=${run#step0_}
-        base=${base%_[rw][0-9]*}
+        base=${base%_[rwb][0-9]*}
         if ! [[ $workers =~ ^[1-9][0-9]*$ && -n $config && $base == "$config" ]]; then
-            echo "!!!!! stopping: the list line \"$line\" is not RUN CONFIG WORKERS, with RUN = CONFIG, step0_CONFIG, CONFIG_rN or CONFIG_wN" >&2
+            echo "!!!!! stopping: the list line \"$line\" is not RUN CONFIG WORKERS, with RUN = CONFIG, step0_CONFIG, CONFIG_rN, CONFIG_wN or CONFIG_bN" >&2
             halted=1
             break
         fi
