@@ -126,7 +126,10 @@ class Console:
     def __init__(self, weight, cfg, exe):
         from shogi_eval import Engine
         self.engine = Engine(exe, cfg, weight, SEARCH)
-        self.conf_str = self.engine.send("get_conf_str").replace("\n", " ")
+        keys = ["nn_file_name", "actor_num_simulation", "actor_use_gumbel", "actor_use_gumbel_noise", "actor_gumbel_sample_size",
+                "actor_select_action_by_count", "actor_select_action_by_softmax_count", "actor_use_dirichlet_noise", "actor_resign_threshold"]
+        reply = self.engine.send("get_conf_str " + ":".join(keys))   # the console answers key=value and its description, line by line
+        self.conf_str = ":".join(line.split(" #")[0].strip() for line in reply.splitlines() if "=" in line and not line.startswith("#"))
 
     def start(self, sfen):
         self.engine.send("load_sfen " + sfen)
