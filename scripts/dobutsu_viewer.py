@@ -701,8 +701,8 @@ def block_statistics(per_orient=10000, seed=5, ig_positions=1000, ig_seed=1):
     return "\n".join(lines)
 
 
-def head_statistics(per_orient=10000, seed=5):
-    """Where 6T's block 5 head 4 attends from the lion of the side to move, over positions
+def head_statistics(per_orient=10000, seed=5, block=5, head=3):
+    """Where 6T's block `block` head `head` attends from the lion of the side to move, over positions
     drawn at random from the complete analysis (both orientations), next to the best of 6T's
     other 23 heads, the best of RRTRRT's 8 heads (each taken per group) and chance (a
     square other than the lion, at random). A bar chart as a PNG path, and the numbers."""
@@ -718,7 +718,7 @@ def head_statistics(per_orient=10000, seed=5):
     paths = dict(attention_arch_choices())
     net6, _, l6, _ = attention_net(paths["6T"])
     netR, _, lR, _ = attention_net(paths["RRTRRT"])
-    key = (l6.index(4), 3)   # block 5, head 4
+    key = (l6.index(block - 1), head - 1)   # v2's 6T: block 5 head 3 has the largest teacher's share (data/dobutsu_all_v2/rank_v2_seed1.csv); the paper's 6T, block 5 head 4
     groups = ["取れる相手のライオン\n（取れる局面）", "最善手の行き先\n（最善手がライオンの手）",
               "ライオンに王手をかけている駒\n（ライオン以外）", "粘りの手の行き先\n（負け・最善手がライオンの手）"]
     hits = {"6T": {}, "RRTRRT": {}, "偶然": np.zeros(len(groups))}
@@ -772,7 +772,7 @@ def head_statistics(per_orient=10000, seed=5):
     fig, ax = plt.subplots(figsize=(3.4, 3.1))
     xs = np.arange(len(groups))
     colors = {"6T": "#2a78d6", "他": "#1baf7a", "RRTRRT": "#eb6834", "偶然": "#a3a29c"}
-    labels = {"6T": "6T 第5Tブロック第4ヘッド", "他": "6T のほかの23ヘッドの最高",
+    labels = {"6T": "6T 第%dTブロック第%dヘッド" % (block, head), "他": "6T のほかの23ヘッドの最高",
               "RRTRRT": "RRTRRT の8ヘッドの最高", "偶然": "偶然"}
     short = ["取れる\nライオン", "最善手の\n行き先", "ライオンに\n王手を\nかけている駒", "粘る手の\n行き先"]
     for k, (name, v) in enumerate(share.items()):
@@ -795,8 +795,8 @@ def head_statistics(per_orient=10000, seed=5):
     fig.savefig(out, dpi=200, bbox_inches="tight")
     plt.close(fig)
     note = "起点＝手番側のライオン。完全解析から無作為に先手番・後手番の向き各 %d 局面（seed %d）。" % (per_orient, seed)
-    note += "　".join("%s：6T 第5Tブロック第4ヘッド %.1f%%、ほかの最高 %.1f%%（第%dTブロック第%dヘッド）、RRTRRT の最高 %.1f%%（第%dTブロック第%dヘッド）、偶然 %.1f%%（%d 局面）" % (
-        g.replace("\n", ""), share["6T"][k], share["他"][k], best_other[k][0] + 1, best_other[k][1] + 1,
+    note += "　".join("%s：6T 第%dTブロック第%dヘッド %.1f%%、ほかの最高 %.1f%%（第%dTブロック第%dヘッド）、RRTRRT の最高 %.1f%%（第%dTブロック第%dヘッド）、偶然 %.1f%%（%d 局面）" % (
+        g.replace("\n", ""), block, head, share["6T"][k], share["他"][k], best_other[k][0] + 1, best_other[k][1] + 1,
         share["RRTRRT"][k], best_r[k][0] + 1, best_r[k][1] + 1, share["偶然"][k], count[k]) for k, g in enumerate(groups))
     return str(out), note
 
