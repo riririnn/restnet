@@ -895,13 +895,13 @@ with gr.Blocks(title="ResTNet XAI") as demo:
                                                           moves=lambda ax: _draw_moves(ax, marks, flip),
                                                           piece_overlay=overlay, flip=gote_drop, part=part))
 
-                bs_cpu0 = board_state.cpu()
+                bs0 = board_state.to(next(py_model.parameters()).device)   # the model's device: a CPU input to a GPU model fails
                 removed = ig_baseline.startswith("駒と持ち駒")
-                base = pieces_removed(bs_cpu0, SHOGI_PIECE_PLANES) if removed else torch.zeros_like(bs_cpu0)
+                base = pieces_removed(bs0, SHOGI_PIECE_PLANES) if removed else torch.zeros_like(bs0)
                 base_name = "駒と持ち駒を 0" if removed else "全部 0"
-                ig_v = integrated_gradients_inputs(py_model, bs_cpu0, target="value", baseline=base)
+                ig_v = integrated_gradients_inputs(py_model, bs0, target="value", baseline=base)
                 with torch.no_grad():
-                    gap = float(py_model(bs_cpu0)["value"]) - float(py_model(base)["value"])
+                    gap = float(py_model(bs0)["value"]) - float(py_model(base)["value"])
                 log.append("IG-value (baseline: %s): sum %+.4f, output - output(baseline) %+.4f" % (base_name, ig_v.sum(), gap))
                 v_title = "IG（基準：%s）：value（手番側から見た勝ちやすさ）" % base_name
                 ig_value_img = ig_figure(ig_v, v_title)
@@ -917,10 +917,10 @@ with gr.Blocks(title="ResTNet XAI") as demo:
                                    "explaining the model's top move instead")
                 if action_idx is None:
                     with torch.no_grad():
-                        action_idx = int(py_model(bs_cpu0)["policy"][0].argmax())
+                        action_idx = int(py_model(bs0)["policy"][0].argmax())
                 from tsume_shogi import action_id_to_usi as _aid2usi
                 mv_usi = _aid2usi(int(action_idx), is_black)
-                ig_p = integrated_gradients_inputs(py_model, bs_cpu0, target="policy", action_idx=action_idx, baseline=base)
+                ig_p = integrated_gradients_inputs(py_model, bs0, target="policy", action_idx=action_idx, baseline=base)
                 log.append("IG-policy (baseline: %s): %s, sum %+.4f" % (base_name, mv_usi, ig_p.sum()))
                 mv_title = "IG（基準：%s）：policy（%sの確率）" % (base_name, usi_kanji(mv_usi, board_state, is_black))   # as the paper writes it
                 ig_policy_img = ig_figure(ig_p, mv_title)
