@@ -145,7 +145,7 @@ def occlusion(
     return attribution, action_idx
 
 
-# Hand-piece channel order (matches getFeatures / sfen_to_tensor):
+# Hand-piece channel order (matches getFeatures):
 # own hand = channels 31-37, enemy hand = channels 38-44, in this piece order.
 _HAND_ORDER = ['P', 'L', 'N', 'S', 'B', 'R', 'G']
 _HAND_KANJI_LBL = {'P': '歩', 'L': '香', 'N': '桂', 'S': '銀', 'B': '角', 'R': '飛', 'G': '金'}
@@ -569,7 +569,7 @@ def _draw_hand_pieces(ax, data, num_ch: int, fp_kwargs: dict):
     """Render captured pieces (持ち駒) above/below the board.
 
     Hand counts are in channels 31-37 (side to move) and 38-44 (opponent),
-    each filled uniformly with the piece count (see tsume_shogi.sfen_to_tensor).
+    each filled uniformly with the piece count (the C++ getFeatures).
     """
     if num_ch < 45:                       # no hand channels available
         return

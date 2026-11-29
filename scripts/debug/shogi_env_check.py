@@ -12,7 +12,6 @@ rules) and against real floodgate games. Run inside the container, with python-s
               same planes of the current step but the turn plane, and the same action ids
   value       the loader's value target is from the side to move
   roundtrip   a record written by the loader reads back and replays to the same position
-  features    tsume_shogi.sfen_to_tensor equals getFeatures() for a position given as SFEN
   floodgate   real games (CSA): every move is legal here (the omitted non-promotions are counted),
               and the recorded end (toryo, sennichite, oute_sennichite, kachi) is the end our environment gives
   records     a dataset file of scripts/bootstrap replays legally with a numeric RE
@@ -26,8 +25,6 @@ import sys
 from pathlib import Path
 
 import numpy as np
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 B, W = env_py.Player.player_1, env_py.Player.player_2
 failures = []
@@ -165,24 +162,6 @@ def check_roundtrip(games):
             ok = ok and replay.is_legal_action(act) and replay.act(act)
         bad += not (ok and replay.to_string() == env.to_string())
     report("roundtrip", bad == 0, "%d games, %d differ" % (len(games), bad))
-
-
-def check_features(sfens):
-    import torch
-    import tsume_shogi
-    bad = n = 0
-    differ = set()
-    for sfen in sfens:
-        env = env_py.Env()
-        assert env.set_from_sfen(sfen)
-        ours_ = torch.tensor(features(env)).view(362, 9, 9)
-        py = tsume_shogi.sfen_to_tensor(sfen).view(362, 9, 9)
-        n += 1
-        same = (ours_ == py).all(-1).all(-1)
-        if not same.all():
-            bad += 1
-            differ |= set(torch.nonzero(~same).flatten().tolist())
-    report("features", bad == 0, "%d positions, %d differ; planes that differ: %s" % (n, bad, sorted(differ)[:12]))
 
 
 def floodgate_games(root, n, seed=3):
@@ -331,7 +310,6 @@ if __name__ == "__main__":
     finished, sfens = check_floodgate(root, games) if root else ([], [])
     if sfens:
         check_rotation(sfens)
-        check_features(sfens[:100])
     if finished:
         check_value(finished[:200])
         check_roundtrip(finished[:100])
