@@ -369,7 +369,7 @@ def _move_text(usi, board_state, is_black):
 def _best_figure(model_path, which, k, h, n, scale):
     """One head from the move's square, with the move as an arrow (a drop: a frame in the square)
     and its name in the legend; the position's name is in the GUI's table, not in the figure."""
-    from shogi_coords import action_id_to_usi
+    from tsume_shogi import action_id_to_usi
     feats, pairs, _, _, att = _best_attention(model_path, which)
     a, b, label, aid = next((a, b, label, aid) for m, a, b, label, aid in pairs if m == n)
     raw = [x[n].numpy() for x in att]
@@ -732,7 +732,7 @@ with gr.Blocks(title="ResTNet XAI") as demo:
             if board_source == "自己対局SGF":
                 # ── self-play position loaded from an SGF via the C++ env ──────────
                 from xai_analysis import _parse_sgf_game, sgf_file_stats
-                from shogi_coords import action_id_to_usi
+                from tsume_shogi import action_id_to_usi
                 sgf_path  = (sgf_path or "").strip()
                 conf_path = (conf_path or "").strip()
                 if not sgf_path or not os.path.isfile(sgf_path):
@@ -918,7 +918,7 @@ with gr.Blocks(title="ResTNet XAI") as demo:
                 if action_idx is None:
                     with torch.no_grad():
                         action_idx = int(py_model(bs_cpu0)["policy"][0].argmax())
-                from shogi_coords import action_id_to_usi as _aid2usi
+                from tsume_shogi import action_id_to_usi as _aid2usi
                 mv_usi = _aid2usi(int(action_idx), is_black)
                 ig_p = integrated_gradients_inputs(py_model, bs_cpu0, target="policy", action_idx=action_idx, baseline=base)
                 log.append("IG-policy (baseline: %s): %s, sum %+.4f" % (base_name, mv_usi, ig_p.sum()))

@@ -107,6 +107,12 @@ def usi_to_action_id(move: str, is_black: bool = True) -> int:
     return _action_ids[is_black][move]
 
 
+def action_id_to_usi(action_id: int, is_black: bool = True) -> str:
+    """The USI string of an action id of the side to move (ShogiAction::toConsoleString)."""
+    env_py = _env_module()
+    return env_py.Action(int(action_id), env_py.Player.player_1 if is_black else env_py.Player.player_2).to_console_string()
+
+
 # ── famous tsume positions ────────────────────────────────────────────────────
 
 # Each entry: {name, sfen, answer_usi, description}

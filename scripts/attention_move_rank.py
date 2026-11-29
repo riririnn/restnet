@@ -524,6 +524,11 @@ def shogi_env(config="configs/9x9_shogi/10T-bootstrap.cfg"):
     return env_py
 
 
+def move_usi(env_py, action_id, black):
+    """The USI string of an action id of the side to move (ShogiAction::toConsoleString)."""
+    return env_py.Action(action_id, env_py.Player.player_1 if black else env_py.Player.player_2).to_console_string()
+
+
 def usi_square(file_ch, rank_ch, black):
     """A USI square -> the flat index of the network's frame (1筋 at column 0; the board is
     turned round when white is to move), as tsume_shogi._usi_sq_to_py."""
@@ -774,7 +779,7 @@ def shogi_examples(model_path, batches, line, device="cpu"):
     positions where the largest weight from that square, times 81, is above `line`, the share where the
     largest weight is on the move's destination, and both. A drop has no square it moves from and is
     left out, as in dobutsu. Also the positions and heads where the model's move has both."""
-    from shogi_coords import action_id_to_usi
+    env_py = shogi_env()
     ts = torch.jit.load(model_path, map_location=device)
     blocks = [i for i, t in enumerate(ts.blocks_type.split("_")) if t == "T"]
     if not blocks:
@@ -814,7 +819,7 @@ def shogi_examples(model_path, batches, line, device="cpu"):
                     g, p = int(b["game"][i]), int(b["ply"][i])
                     cands.append({"model": model_path, "block": blocks[h // heads] + 1, "t_block": h // heads + 1,
                                   "head": h % heads + 1, "game": g, "ply": p,
-                                  "move": action_id_to_usi(int(b["b_pol"][i, j[i]]), p % 2 == 0), "weight_x81": float(conc[i, h])})
+                                  "move": move_usi(env_py, int(b["b_pol"][i, j[i]]), p % 2 == 0), "weight_x81": float(conc[i, h])})
                     feats[(g, p)] = b["x"][i].numpy()
     H = acc["model|over"].shape[0]
     heads = H // len(blocks)
@@ -878,7 +883,7 @@ def shogi_hand(model_path, batches, line, device="cpu"):
     times 81 when one dropped piece is given to the other side, in the current position only (as the
     GUI and the paper) and in every past position of the input that held it. Also the value under
     the three inputs. Per position and head, as arrays."""
-    from shogi_coords import action_id_to_usi
+    env_py = shogi_env()
     from xai_analysis import _HAND_ORDER
     net = load_python_model(model_path, device)
     net.eval()
@@ -901,7 +906,7 @@ def shogi_hand(model_path, batches, line, device="cpu"):
         if not len(idx):
             continue
         q = b["d_k"][idx, mask[idx].argmax(1)]
-        moves = [action_id_to_usi(int(pol_id[i, 0]), int(b["ply"][i]) % 2 == 0) for i in idx]
+        moves = [move_usi(env_py, int(pol_id[i, 0]), int(b["ply"][i]) % 2 == 0) for i in idx]
         x = b["x"][idx].clone()
         cur, every = x.clone(), x.clone()
         for n, m in enumerate(moves):

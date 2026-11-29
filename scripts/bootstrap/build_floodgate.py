@@ -27,9 +27,7 @@ import sys
 from multiprocessing import Pool
 from pathlib import Path
 
-sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../build/shogi"))   # env_py
-from shogi_coords import usi_to_action_id  # noqa: E402
 
 STARTPOS = "lnsgkgsnl/1r5b1/ppppppppp/9/9/9/PPPPPPPPP/1B5R1/LNSGKGSNL b - 1"
 KEPT_ENDS = ("toryo", "sennichite", "oute_sennichite", "kachi")
@@ -71,7 +69,7 @@ def convert(path):
         return None, "too short"
     env = env_py.Env()
     env.reset()
-    black, white = env_py.Player.player_1, env_py.Player.player_2
+    black = env_py.Player.player_1
     actions = []
     cut = ""
     for usi in game["moves"]:
@@ -79,13 +77,11 @@ def convert(path):
             cut = "cut: over by the rules"
             break
         is_black = env.get_turn() == black
-        try:
-            action = env_py.Action(usi_to_action_id(usi, is_black), black if is_black else white)
-        except ValueError:
-            return None, "unconvertible move"
-        if not env.is_legal_action(action):
+        legal = {a.to_console_string(): a for a in env.get_legal_actions()}   # the environment writes USI
+        if usi not in legal:
             cut = "cut: a move the environment does not generate"
             break
+        action = legal[usi]
         env.act(action)
         actions.append("%s[%d]" % ("B" if is_black else "W", action.get_action_id()))
     if len(actions) < MIN_MOVES:
