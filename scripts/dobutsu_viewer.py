@@ -5,15 +5,12 @@ position file and prints the position's value, every legal move with its value a
 distance to the end, and then the whole optimal line. The upper half of the page
 shows that output as it is; it adds nothing and leaves nothing out.
 
-The lower half is ours, not theirs: over the moves of saved self-play games it
-counts how often the move played is one the analysis calls best. Their package has
-no program for that. Every counted position keeps its source, so any number can be
-opened on the board above.
+The rest of the page is ours, not theirs: how often a model's policy picks a move
+the analysis calls best on the optimal line, and the model's attention.
 
 Usage (inside the container, from /workspace):
     PYTHONPATH=build/dobutsu python3 scripts/dobutsu_viewer.py
 """
-import csv
 import re
 import subprocess
 import sys
@@ -24,9 +21,7 @@ import env_py
 from attention_presets import MODELS, RECORDS, dobutsu_move, net_square
 
 TABLEBASE = Path("data/dobutsu_tablebase/dobutsu")
-AGREEMENT = Path("data/dobutsu_agreement.csv")
 CHANNELS = 19
-COLUMNS = ["構成", "sgf", "局", "手数", "手番", "棋譜の手", "値", "一致", "最善手"]
 PIECE = {"G": "KI", "E": "ZO", "C": "HI", "H": "NI", "L": "LI"}
 JP = {"KI": "きりん", "ZO": "ぞう", "HI": "ひよこ", "NI": "にわとり", "LI": "ライオン"}
 
@@ -1469,78 +1464,6 @@ def self_check():
         + ("" if ok else "  ← 既知の正解と違う")
 
 
-def count_games(run, name, first, last):
-    """Per position: was the move in the record one the analysis calls best?
-
-    checkState is called on every position, so nothing is skipped. The counts of
-    the positions that cannot be judged are returned with the rows.
-    """
-    rows, counts, agreed = [], {"判定した": 0, "一覧なし": 0, "表にない": 0}, 0
-    for index in range(first, last + 1):
-        moves, _ = load_game(run, name, index)
-        env = env_py.Env()
-        env.reset()
-        for ply, move in enumerate(moves):
-            _, position, values, _ = check_state(env)
-            player = "B" if ply % 2 == 0 else "W"
-            their = to_their_move(env, move, player)
-            if position is None:
-                counts["表にない"] += 1
-            elif not values:
-                counts["一覧なし"] += 1
-            else:
-                best = min(order(value, distance) for _, _, value, distance in values)
-                value, distance = next((v, d) for _, m, v, d in values if m == their)
-                ok = order(value, distance) == best
-                counts["判定した"] += 1
-                agreed += ok
-                rows.append([run, name, index, ply, "先手" if player == "B" else "後手",
-                             their, f"{value}({distance})", "◯" if ok else "×",
-                             " ".join(m for _, m, v, d in values if order(v, d) == best)])
-            env.act(next(a for a in env.get_legal_actions()
-                         if a.to_console_string() == move))
-    return rows, counts, agreed
-
-
-def judge_by_checkcsa(run, name, first, last):
-    """The same judgement through checkcsa, keyed by (game, ply), as a cross-check.
-
-    It takes a whole game in one call but does not report every position, so its
-    blocks are matched to the moves of the game by the move played, never counted.
-    """
-    judged = {}
-    for index in range(first, last + 1):
-        moves, _ = load_game(run, name, index)
-        env = env_py.Env()
-        env.reset()
-        line = []
-        for ply, move in enumerate(moves):
-            line.append(to_their_move(env, move, "B" if ply % 2 == 0 else "W"))
-            env.act(next(a for a in env.get_legal_actions()
-                         if a.to_console_string() == move))
-        with tempfile.NamedTemporaryFile("w", suffix=".csa") as f:
-            f.write("\n".join(line[:-1]) + "\n")   # their engine throws an exception on the last move
-            f.flush()
-            out = subprocess.run(["./checkcsa", f.name], cwd=str(TABLEBASE),
-                                 capture_output=True, text=True).stderr
-
-        values, ply = {}, 0
-        for row in out.splitlines():
-            m = re.match(r"^\d+ : ([+-]\w{6}),wl=(-?\d+)\((\d+)\)", row)
-            if m:
-                values[m.group(1)] = (int(m.group(2)), int(m.group(3)))
-            elif row.startswith("Move : ") and values:
-                played = row[len("Move : "):].strip()
-                while ply < len(line) and line[ply] != played:
-                    ply += 1          # they skip a position now and then
-                if ply < len(line) and all(-1 <= v <= 1 for v, _ in values.values()):
-                    judged[(index, ply)] = \
-                        order(*values[played]) == min(order(*v) for v in values.values())
-                    ply += 1
-                values = {}
-    return judged
-
-
 def main():
     env_py.init("")
     import gradio as gr
@@ -1734,53 +1657,6 @@ def main():
 
         measure.click(run_models, [picked, branched], [model_result, model_table])
 
-        gr.Markdown("---\n## 棋譜の手の一致率（抽選とノイズ込みの手を測るので、強さの指標にはならない）")
-        ok, checked = self_check()
-        gr.Markdown(f"起動時の自己確認：{checked}")
-        with gr.Row():
-            runs_m = gr.Dropdown(runs, value=runs[:1], multiselect=True, label="構成")
-            name_m = gr.Dropdown(start, value=start[-1] if start else None,
-                                 label="sgfファイル（iteration）")
-            first = gr.Number(value=1, precision=0, label="最初の局")
-            last = gr.Number(value=50, precision=0, label="最後の局")
-            tally = gr.Button("集計する", variant="primary", interactive=ok)
-        result = gr.Textbox(label="一致率・分母の内訳・検算", lines=10)
-        table = gr.Dataframe(headers=COLUMNS, label="1局面ごと（行をクリックすると上の盤面に出る）",
-                             column_count=(len(COLUMNS), "fixed"), wrap=True)
-
-        def count(chosen_runs, name_value, first_value, last_value):
-            if not chosen_runs or not name_value:
-                return "構成と sgf ファイルを選んでください", []
-            first_value, last_value = int(first_value), int(last_value)
-            rows, text = [], []
-            for run_value in chosen_runs:
-                part, counts, agreed = count_games(run_value, name_value, first_value, last_value)
-                other = judge_by_checkcsa(run_value, name_value, first_value, last_value)
-                rows += part
-                judged = counts["判定した"]
-                rate = format(agreed / judged, ".3f") if judged else "-"
-                # the two programs must judge the positions they share the same way
-                shared = [r for r in part if (r[2], r[3]) in other]
-                differ = [r for r in shared if (r[7] == "◯") != other[(r[2], r[3])]]
-                text.append(
-                    f"{run_value}/sgf/{name_value}  第{first_value}〜{last_value}局\n"
-                    f"  一致率 {rate}  ({agreed}/{judged})\n"
-                    f"  分母の内訳  判定した {judged} / 一覧なし {counts['一覧なし']} "
-                    f"/ 表にない {counts['表にない']}\n"
-                    f"  検算（checkcsa と同じ局面で比較）  共通 {len(shared)}局面、"
-                    f"判定が違った {len(differ)}局面")
-            AGREEMENT.parent.mkdir(parents=True, exist_ok=True)
-            with open(AGREEMENT, "w", newline="") as f:
-                writer = csv.writer(f)
-                writer.writerow(COLUMNS)
-                writer.writerows(rows)
-            return "\n".join(text) + f"\n\n{AGREEMENT} に保存した（{len(rows)}行）", rows
-
-        def pick(data, path, evt: gr.SelectData):
-            row = data.values[evt.index[0]] if hasattr(data, "values") else data[evt.index[0]]
-            moves, label = load_game(row[0], row[1], int(row[2]))
-            return render({"moves": moves, "ply": int(row[3]), "label": label}, path)
-
         out = [st, position, move, raw, ply, model_move]
 
         def pick_layer(data, evt: gr.SelectData):
@@ -1880,13 +1756,9 @@ def main():
         for c in (a_layer, a_query, a_style, a_head, a_bare, a_hand_move, a_marks, a_minus):
             c.change(show_attention, a_in, a_out)
         app.load(layers_for, [a_models, a_layer], a_layer).then(show_attention, a_in, a_out)
-        tally.click(count, [runs_m, name_m, first, last], [result, table])
-        table.select(pick, [table, one_model], out).then(show_attention, a_in, a_out).then(
-            summary, st, a_table)
         app.load(render, [st, one_model], out).then(
             summary, st, a_table)
         run.change(files_of, run, name)
-        runs_m.change(lambda r: files_of(r[0] if r else None), runs_m, name_m)
         read.click(load, [run, name, index, one_model], out).then(show_attention, a_in, a_out).then(
             summary, st, a_table)
         ply.release(lambda s, p, m: render({**s, "ply": int(p)}, m), [st, ply, one_model], out).then(show_attention, a_in, a_out).then(
