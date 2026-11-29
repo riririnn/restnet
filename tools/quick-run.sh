@@ -584,7 +584,7 @@ elif [[ $mode == self-eval ]]; then # ================================ SELF-EVAL
     $launch tools/self-eval.sh $game $eval_dir $conf_file $eval_interval $eval_game_num ${opts[@]} 2>&1 | colorize OUT_EVAL
     code=${PIPESTATUS[0]}
     if [[ $code == 0 ]] && [ -d "$eval_dir/$eval_folder_name" ]; then
-        echo P1 | $launch tools/eval.py -in_dir "$eval_dir/$eval_folder_name" --plot
+        echo P1 | ${launch/ -it / -i } minizero/tools/eval.py -in_dir "$eval_dir/$eval_folder_name" --plot
         if [ -e "$eval_dir/$eval_folder_name/elo.png" ]; then
             log INFO "Evaluation results: $eval_dir/$eval_folder_name/elo.png"
         else
@@ -631,7 +631,7 @@ elif [[ $mode == fight-eval ]]; then # ================================ FIGHT-EV
     code=${PIPESTATUS[0]}
     if [[ $code == 0 ]] && [ -d "$eval_dir/$eval_folder_name" ]; then
         if [ -e "$eval_dir/self_eval/elo.csv" ]; then
-            { echo P1; echo P2; } | $launch tools/eval.py -in_dir "$eval_dir/$eval_folder_name" -elo "$eval_dir/self_eval/elo.csv" --plot
+            { echo P1; echo P2; } | ${launch/ -it / -i } minizero/tools/eval.py -in_dir "$eval_dir/$eval_folder_name" -elo "$eval_dir/self_eval/elo.csv" --plot
         else
             log WARN "Elo rating of self-eval unavailable, cannot calculate Elo rating for fight-eval"
         fi
