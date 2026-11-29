@@ -289,7 +289,7 @@ def main():
     ap.add_argument("-size", help="accepted as for gogui-twogtp; the board is 9x9")
     ap.add_argument("-komi", help="accepted as for gogui-twogtp; shogi has no komi")
     ap.add_argument("-openings", default="", help="starting positions (scripts/make_openings.py), each played "
-                    "twice with -alternate, cycling through the opening names")
+                    "twice with -alternate, cycling through the opening names and starting again after the last")
     ap.add_argument("-white-usi", action="store_true", help="the -white program is a USI engine")
     ap.add_argument("-usi-option", action="append", default=[], help="setoption of the USI engine, NAME=VALUE")
     ap.add_argument("-usi-byoyomi", type=float, default=0, help="milliseconds per move of the USI engine (go byoyomi)")
@@ -316,7 +316,8 @@ def main():
                 programs = start(args)
             p1, p2 = programs
             black, white = (p2, p1) if args.alternate and g % 2 else (p1, p2)
-            name, opening = openings[g // 2] if openings else ("startpos", [])
+            # with -alternate both colours of an opening come one after the other
+            name, opening = openings[(g // 2 if args.alternate else g) % len(openings)] if openings else ("startpos", [])
             try:
                 result, reason, moves, seconds = play_game(black, white, p1, opening)
                 record = p1.send("game_string")
