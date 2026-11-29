@@ -238,20 +238,31 @@ mkdir -p ${output_dir}
 
 It will generate a directory `./experiments-results/R3RRT_vs_katago_b10c128`
 
-#### Shogi: a model against YaneuraOu
+#### Shogi
 
-gogui-twogtp checks moves on a Go board, so shogi games go through `scripts/usi_bridge.py`, which takes the same options and writes the same `.dat` file. YaneuraOu plays without its book and resigns at -900 centipawns; `EvalDir=eval` is Suisho 5 and `EvalDir=eval_elmo` is Elmo; `NodesLimit` weakens it.
+gogui-twogtp checks moves on a Go board, so for shogi the same scripts call `scripts/usi_bridge.py`, which takes gogui-twogtp's options and writes the same files (`.dat`, `-N.sgf`, `.lock`), plus `-search.tsv` with the simulations and seconds of every move. `configs/9x9_shogi/eval.cfg` holds the evaluation search (5 s per move, no Gumbel). One console of it takes about 9.5 GB, so play one game at a time (`--num_threads 1`) unless the machine has memory for four.
 
+Two trained models, the same iteration of each (as for the other games; the result is read with `minizero/tools/eval.py`):
 ```bash
-model="models/9x9_shogi/eval/10R/model/weight_iter_100000.pt"
-search="actor_use_gumbel=false:actor_select_action_by_count=true:actor_select_action_by_softmax_count=false:actor_use_dirichlet_noise=false:actor_use_gumbel_noise=false:actor_mcts_think_batch_size=8:actor_mcts_think_time_limit=5:actor_num_simulation=3000:zero_disable_resign_ratio=0"
-mkdir -p experiments-results/10R_vs_yaneuraou
-python3 scripts/usi_bridge.py \
-    -black "build/shogi/restnet_shogi -conf_file configs/9x9_shogi/10R-bigserver.cfg -conf_str \"${search}:nn_file_name=${model}\"" \
-    -white "/workspace/engines/YaneuraOu/source/YaneuraOu-by-gcc" -white-usi -usi-byoyomi 5000 \
-    -usi-option Threads=1 -usi-option USI_Hash=1024 -usi-option NetworkDelay=0 -usi-option NetworkDelay2=0 \
+tools/quick-run.sh fight-eval shogi models/9x9_shogi/rl_10R_from_sl models/9x9_shogi/rl_R3RRT_from_sl \
+    configs/9x9_shogi/eval.cfg configs/9x9_shogi/eval.cfg 1 1000 --num_threads 1 --openings data/openings.tsv
+python3 minizero/tools/eval.py -in_dir models/9x9_shogi/rl_10R_from_sl/rl_10R_from_sl_vs_rl_R3RRT_from_sl_eval
+```
+
+A model against YaneuraOu: the opponent's command is a USI engine, and the options after the eighth argument go to `scripts/usi_bridge.py`. YaneuraOu plays without its book and resigns at -900 centipawns; `EvalDir=eval` is Suisho 5 and `EvalDir=eval_elmo` is Elmo; `NodesLimit` weakens it.
+```bash
+./scripts/playing-performance-go.sh shogi 9 models/9x9_shogi/eval/10R/model/weight_iter_100000.pt configs/9x9_shogi/eval.cfg \
+    /workspace/engines/YaneuraOu/source/YaneuraOu-by-gcc 0 100 experiments-results/10R_vs_yaneuraou \
+    -usi-byoyomi 5000 -usi-option Threads=1 -usi-option USI_Hash=1024 -usi-option NetworkDelay=0 -usi-option NetworkDelay2=0 \
     -usi-option EvalDir=eval -usi-option USI_OwnBook=false -usi-option ResignValue=900 -usi-option NodesLimit=0 \
-    -games 100 -alternate -openings data/openings.tsv -sgffile experiments-results/10R_vs_yaneuraou/fight
+    -openings data/openings.tsv
+```
+
+AobaZero takes its settings on its command line, which is given whole, as KataGo's above (one thread and no `-n`/`-m`, so it plays the same move in the same position; the engine runs in its own folder):
+```bash
+./scripts/playing-performance-go.sh shogi 9 models/9x9_shogi/eval/10R/model/weight_iter_100000.pt configs/9x9_shogi/eval.cfg \
+    "/path/to/aobaz -q -i -t 1 -p 800 -w /path/to/w000000000050.txt" 0 100 experiments-results/10R_vs_aobazero \
+    -usi-byoyomi 5000 -openings data/openings.tsv
 ```
 
 ### Defending Against the Cyclic-Adversary
