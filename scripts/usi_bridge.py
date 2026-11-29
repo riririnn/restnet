@@ -1,77 +1,93 @@
 #!/usr/bin/env python3
 """
-Play a restnet shogi model against an external USI engine (YaneuraOu, Elmo, ...).
+The referee of shogi matches: the job that gogui-twogtp does for the other games.
 
-The two programs use different protocols -- restnet uses MiniZero's GTP-like
-console, the external engine uses USI -- but both write the moves as USI strings
-like '7g7f', so the moves are passed on as they are.
+gogui-twogtp checks every move on a Go board, so it rejects shogi moves. This
+script takes the same options and writes the same files, so that MiniZero's
+fight-eval.sh and self-eval.sh, the ResTNet authors' playing-performance-go.sh
+and minizero/tools/eval.py work for shogi as they do for Go:
 
-Time control follows the AlphaZero paper's rating setup: both sides get the same
-thinking time per move (the paper used 1 second per move for the training-time
-Elo tournament, 1 minute per move for the main matches).
+  PREFIX.dat      one line per finished game (the table of gogui-twogtp)
+  PREFIX-N.sgf    the record of game N, in MiniZero's format (as in self-play)
+  PREFIX.lock     exists while the games are played
+
+A program is a command line, as for gogui-twogtp. Both programs are MiniZero
+consoles, except that -white-usi makes the -white program a USI engine
+(YaneuraOu, AobaZero, ...). How a console searches comes only from its own
+command (its cfg and -conf_str), as for the other games. Both kinds of program
+write the moves as USI strings ('7g7f'), so the moves are passed on as they are.
 
 Usage (inside the container, from /workspace):
-    python3 scripts/usi_bridge.py \
-        --conf configs/9x9_shogi/RRTRRT-bigserver.cfg \
-        --model shogi_9x9_restnet64_v2/model/weight_iter_9000.pt \
-        --usi-engine /path/to/YaneuraOu \
-        --usi-option Threads=1 --usi-option USI_Hash=1024 \
-        --games 10 --time-per-move 1.0
+    python3 scripts/usi_bridge.py -black "CMD" -white "CMD" -games N -sgffile PREFIX \\
+        [-alternate] [-openings FILE] [-white-usi] [-usi-option NAME=VALUE]... [-usi-byoyomi MS] [-verbose]
 """
 
 import argparse
 import os
+import re
+import shlex
+import socket
 import subprocess
 import sys
 import time
 
+COLUMNS = ["GAME", "RES_B", "RES_W", "RES_R", "ALT", "DUP", "LEN", "TIME_B", "TIME_W", "CPU_B", "CPU_W", "ERR", "ERR_MSG"]
 
-class Engine:
-    """A MiniZero console, driven by its GTP-like commands."""
 
-    def __init__(self, executable: str, conf: str, model: str, conf_str: str = ""):
-        cs = f"nn_file_name={model}"
-        if conf_str:
-            cs = f"{conf_str}:{cs}"
-        self.model = model
-        self.proc = subprocess.Popen(
-            [executable, "-conf_file", conf, "-conf_str", cs],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            text=True,
-            bufsize=1,
-        )
-        # Console prints the full config on startup before entering GTP mode;
-        # the first command's framed reply ("= ...") is still parsed correctly
-        # because we scan for the "=" / "?" prefix.
+class Console:
+    """A MiniZero console started from its command line, driven by its GTP-like commands."""
 
-    def send(self, cmd: str) -> str:
-        """Send one GTP command, return the reply text (without '=' prefix)."""
+    def __init__(self, command, verbose=False):
+        self.command = command
+        self.name = "console"
+        self.verbose = verbose
+        self.proc = subprocess.Popen(shlex.split(command), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True, bufsize=1)
+        # The console prints its whole config before it reads commands; the reply
+        # framing ("=" or "?") is found by scanning, so that output is skipped.
+
+    def send(self, cmd):
+        """Send one command and return the reply text (without the '=')."""
+        if self.verbose:
+            print(f"  >{self.name}: {cmd}", flush=True)
         self.proc.stdin.write(cmd + "\n")
         self.proc.stdin.flush()
-        lines = []
-        status = None
+        lines, status = [], None
         while True:
             line = self.proc.stdout.readline()
             if line == "":
-                raise RuntimeError(f"engine exited on command: {cmd}")
+                raise RuntimeError(f"console exited on command: {cmd}")
             line = line.rstrip("\n")
             if status is None:
-                if line.startswith("="):
-                    status = "ok"
+                if line.startswith("=") or line.startswith("?"):
+                    status = line[0]
                     lines.append(line[1:].strip())
-                elif line.startswith("?"):
-                    status = "fail"
-                    lines.append(line[1:].strip())
-                # else: startup banner / config dump — skip
+            elif line == "":
+                break
             else:
-                if line == "":
-                    break
                 lines.append(line)
         reply = "\n".join(lines).strip()
-        if status == "fail":
-            raise RuntimeError(f"engine replied error to {cmd!r}: {reply}")
+        if self.verbose:
+            print(f"  <{self.name}: {reply[:200]}", flush=True)
+        if status == "?":
+            raise RuntimeError(f"console replied an error to {cmd!r}: {reply}")
+        return reply
+
+    def new_game(self):
+        self.send("clear_board")
+
+    def play(self, move, color):
+        self.send(f"play {color} {move}")
+
+    def think(self, moves, color):
+        """The console's move for `color`: a USI move, 'resign', or 'terminal' (genmove
+        replies PASS when the position is already over). genmove also plays the move
+        on this console's board."""
+        reply = self.send(f"genmove {color}")
+        if reply.lower() == "resign":
+            return "resign"
+        if reply.upper() == "PASS":
+            return "terminal"
         return reply
 
     def close(self):
@@ -84,26 +100,26 @@ class Engine:
 
 
 class UsiEngine:
-    """Minimal USI driver: handshake, position/go, bestmove."""
+    """A USI engine started from its command line: handshake, position/go, bestmove."""
 
-    def __init__(self, executable, options=None, cwd=None, name=None, verbose=False):
-        self.name = name or os.path.basename(executable)
+    def __init__(self, command, options, byoyomi_ms, verbose=False):
+        self.command = command
+        args = shlex.split(command)
+        self.name = os.path.basename(args[0])
+        self.byoyomi_ms = byoyomi_ms
         self.verbose = verbose
-        self.recent = []  # last lines read, for diagnosing an abnormal exit
-        self.proc = subprocess.Popen(
-            [executable],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT, text=True, bufsize=1,
-            cwd=cwd or os.path.dirname(os.path.abspath(executable)) or None,
-        )
+        self.recent = []  # the last lines read, for an abnormal exit
+        # the engine runs in its own folder, where YaneuraOu finds its EvalDir
+        self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.STDOUT, text=True, bufsize=1,
+                                     cwd=os.path.dirname(os.path.abspath(args[0])) or None)
         self._send("usi")
         self._wait_for("usiok")
-        for opt in options or []:
+        for opt in options:
             key, _, value = opt.partition("=")
             self._send(f"setoption name {key} value {value}")
         self._send("isready")
         self._wait_for("readyok")
-        self._send("usinewgame")
 
     def _send(self, line):
         if self.verbose:
@@ -114,11 +130,10 @@ class UsiEngine:
     def _readline(self):
         line = self.proc.stdout.readline()
         if line == "":
-            tail = "\n    ".join(self.recent[-8:])
-            raise RuntimeError(
-                f"USI engine {self.name} exited. last output:\n    {tail}")
+            tail = "\n    ".join(self.recent)
+            raise RuntimeError(f"USI engine {self.name} exited. last output:\n    {tail}")
         line = line.strip()
-        self.recent.append(line)
+        self.recent = (self.recent + [line])[-8:]
         if self.verbose:
             print(f"  <{self.name}: {line}", flush=True)
         return line
@@ -135,302 +150,203 @@ class UsiEngine:
     def new_game(self):
         self._send("usinewgame")
 
-    def bestmove(self, moves, byoyomi_ms):
-        """Ask for a move given the USI move list so far. Returns a USI move,
-        or 'resign' / 'win' (declaration) as the engine reported it."""
-        pos = "position startpos" + (" moves " + " ".join(moves) if moves else "")
-        self._send(pos)
-        self._send(f"go byoyomi {int(byoyomi_ms)}")
-        line = self._wait_for("bestmove", timeout=byoyomi_ms / 1000.0 + 60.0)
+    def play(self, move, color):
+        pass   # the engine gets the whole move list with each position command
+
+    def think(self, moves, color):
+        """A USI move, or 'resign' / 'win' (an entering-king declaration) as the engine said."""
+        self._send("position startpos" + (" moves " + " ".join(moves) if moves else ""))
+        self._send(f"go byoyomi {int(self.byoyomi_ms)}")
+        line = self._wait_for("bestmove", timeout=self.byoyomi_ms / 1000.0 + 60.0)
         return line.split(" ")[1]
 
     def close(self):
         try:
             self._send("quit")
-            self.proc.stdin.flush()
         except Exception:
             pass
         self.proc.terminate()
 
 
-class RestnetPlayer:
-    """restnet console wrapped to use USI move strings."""
-
-    def __init__(self, executable, conf, model, conf_str="", name=None):
-        self.name = name or os.path.basename(model)
-        self.engine = Engine(executable, conf, model, conf_str)
-
-    def new_game(self):
-        self.engine.send("clear_board")
-
-    def bestmove(self, moves, is_black):
-        """Generate a move for the side to move. `moves` is unused because the
-        engine keeps its own board (updated by apply_move). Returns a USI move, or
-        'resign' / 'terminal' (minizero reports a terminal position -- mate,
-        stalemate, sennichite, cap -- as a 'PASS' reply to genmove)."""
-        reply = self.engine.send(f"genmove {'b' if is_black else 'w'}")
-        if reply.lower() == "resign":
-            return "resign"
-        if reply.upper() == "PASS":
-            return "terminal"
-        return reply   # the console writes shogi moves in USI (ShogiAction::toConsoleString)
-
-    def apply_move(self, usi_move, is_black):
-        """Play the opponent's move on this engine's board (play takes USI)."""
-        self.engine.send(f"play {'b' if is_black else 'w'} {usi_move}")
-
-    def final_score(self):
-        return float(self.engine.send("final_score") or 0.0)
-
-    def close(self):
-        self.engine.close()
+def read_openings(path):
+    """The starting positions of scripts/make_openings.py (name, source, plies, USI moves),
+    ordered one of each name, then the next of each name."""
+    by_name = {}
+    for row in open(path):
+        name, _, _, moves = row.rstrip("\n").split("\t")
+        by_name.setdefault(name, []).append(moves.split())
+    names = list(by_name)
+    return [(n, by_name[n][k]) for k in range(max(map(len, by_name.values())))
+            for n in names if k < len(by_name[n])]
 
 
-class RestnetOpponent:
-    """A second restnet model, driven through the same interface as the USI side.
-
-    The USI side is stateless: it is given the whole move list each turn. This
-    one keeps a board, so it replays the moves it has not applied yet before searching.
-    """
-
-    def __init__(self, player):
-        self.player = player
-        self.name = player.name
-        self.seen = 0
-
-    def new_game(self):
-        self.player.new_game()
-        self.seen = 0
-
-    def bestmove(self, moves, byoyomi_ms):
-        for i in range(self.seen, len(moves)):
-            self.player.apply_move(moves[i], (i % 2) == 0)
-        self.seen = len(moves)
-        mv = self.player.bestmove(moves, (len(moves) % 2) == 0)
-        if mv not in ("resign", "terminal"):
-            self.seen += 1   # our own move is appended by play_game
-        return mv
-
-    def close(self):
-        self.player.close()
-
-
-class RandomOpponent:
-    """Plays a legal move chosen uniformly at random, from minizero's own move list."""
-
-    def __init__(self, conf, seed):
-        import random
-        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "build", "shogi"))
-        import env_py
-        env_py.init(conf)
-        self.env_py = env_py
-        self.rng = random.Random(seed)
-        self.name = "random"
-
-    def new_game(self):
-        pass
-
-    def bestmove(self, moves, byoyomi_ms):
-        env = self.env_py.Env()
-        env.reset()
-        for m in moves:
-            env.act({a.to_console_string(): a for a in env.get_legal_actions()}[m])
-        legal = env.get_legal_actions()
-        if not legal:  # mated (or stalemated): nothing to play
-            return "resign"
-        return self.rng.choice(legal).to_console_string()
-
-    def close(self):
-        pass
-
-
-def _adjudicate(restnet, restnet_is_black, n_moves):
-    """Decide the result from restnet's board using minizero's own rules
-    (final_score: >0 black won, <0 white won, 0 draw)."""
-    score = restnet.final_score()
-    if score == 0:
-        return "D", n_moves
-    black_won = score > 0
-    return ("R" if black_won == restnet_is_black else "U"), n_moves
-
-
-def play_game(restnet, usi, restnet_is_black, byoyomi_ms, max_moves=512, opening=()):
-    """Play one game from the position after `opening` (USI moves from the start).
-    Returns (result, n_moves, moves) with result in {'R','U','D'} for restnet win /
-    usi win / draw, and moves the USI move list, the opening included."""
-    restnet.new_game()
-    usi.new_game()
+def play_game(black, white, judge, opening):
+    """One game from the position after `opening`. Returns (result, reason, moves, seconds):
+    result from Black's side as eval.py reads it (1.000000, -1.000000, 0.000000)."""
+    players = {"b": black, "w": white}
+    for p in (black, white):
+        p.new_game()
+    moves = []
     for i, m in enumerate(opening):
-        restnet.apply_move(m, i % 2 == 0)
-
-    moves = list(opening)
-    is_black = len(moves) % 2 == 0
-    result = None
-
+        for p in (black, white):
+            p.play(m, "bw"[i % 2])
+        moves.append(m)
+    seconds = {"b": 0.0, "w": 0.0}
+    max_moves = 512
     while len(moves) < max_moves:
-        restnet_to_move = (is_black == restnet_is_black)
+        color = "bw"[len(moves) % 2]
+        other = "w" if color == "b" else "b"
+        start = time.time()
+        move = players[color].think(moves, color)
+        seconds[color] += time.time() - start
+        if move == "resign":
+            return ("-1.000000" if color == "b" else "1.000000"), "resign", moves, seconds
+        if move == "win":
+            return ("1.000000" if color == "b" else "-1.000000"), "declaration", moves, seconds
+        if move == "terminal":
+            break
+        players[other].play(move, color)
+        moves.append(move)
+    score = float(judge.send("final_score") or 0.0)
+    return ("1.000000" if score > 0 else "-1.000000" if score < 0 else "0.000000"), "rules", moves, seconds
 
-        if restnet_to_move:
-            mv = restnet.bestmove(moves, is_black)
-            if mv == "resign":
-                result = "U"; break
-            if mv == "terminal":  # restnet's board is already decided (mate/draw)
-                result, _ = _adjudicate(restnet, restnet_is_black, len(moves)); break
-            usi_side_move = mv
-        else:
-            mv = usi.bestmove(moves, byoyomi_ms)
-            if mv == "resign":
-                result = "R"; break
-            if mv == "win":       # entering-king declaration by the USI engine
-                result = "U"; break
-            if mv == "terminal":  # a second restnet's board is already decided
-                result, _ = _adjudicate(restnet, restnet_is_black, len(moves))
-                break
-            usi_side_move = mv
-            restnet.apply_move(mv, is_black)
 
-        moves.append(usi_side_move)
-        is_black = not is_black
+class Match:
+    """The games of one pairing and the files gogui-twogtp writes for it."""
 
-    if result is None:  # reached the move cap: capped games are drawn under training rules
-        result, _ = _adjudicate(restnet, restnet_is_black, len(moves))
-    return result, len(moves), moves
+    def __init__(self, args):
+        self.args = args
+        self.dat = args.sgffile + ".dat"
+        self.rows = {}      # game number -> row (list of strings)
+        self.records = {}   # game number -> action ids, to find duplicate games
+        if os.path.exists(self.dat):
+            for line in open(self.dat).read().split("ERR_MSG\n", 1)[1].splitlines():
+                row = line.split("\t")
+                g = int(row[0])
+                self.rows[g] = row
+                sgf = self._sgf(g) if os.path.exists(self._sgf(g)) else self._sgf(g) + ".wait"
+                self.records[g] = self._ids(open(sgf).read())
+
+    def _sgf(self, g):
+        return f"{self.args.sgffile}-{g}.sgf"
+
+    @staticmethod
+    def _ids(record):
+        return re.findall(r";[BW]\[(\d+)\]", record)
+
+    def header(self):
+        a = self.args
+        return "".join([
+            "# Black: console\n", f"# BlackCommand: {a.black}\n",
+            f"# Date: {time.strftime('%Y-%m-%d %H:%M:%S %Z')}\n", f"# Host: {socket.gethostname()}\n",
+            f"# Openings: {a.openings or '-'}\n", "# Referee: scripts/usi_bridge.py\n",
+            f"# White: {'usi' if a.white_usi else 'console'}\n", f"# WhiteCommand: {a.white}\n",
+            "#\n", "#" + "\t".join(COLUMNS) + "\n",
+        ])
+
+    def add(self, g, result, reason, moves, seconds, record):
+        """Write the row of game g (the .dat is written whole after each game), then its record."""
+        ids = self._ids(record)
+        dup = next((str(h) for h, r in sorted(self.records.items()) if r == ids), "-")
+        alt = g % 2 if self.args.alternate else 0
+        self.rows[g] = [str(g), result, result, reason, str(alt), dup, str(len(moves)),
+                        f"{seconds['b']:.1f}", f"{seconds['w']:.1f}", "0", "0", "0", ""]
+        self.records[g] = ids
+        with open(self.dat + ".tmp", "w") as f:
+            f.write(self.header())
+            for h in sorted(self.rows):
+                f.write("\t".join(self.rows[h]) + "\n")
+        os.replace(self.dat + ".tmp", self.dat)
+        # fight-eval.sh and self-eval.sh skip a pairing once the last game's record exists,
+        # so that record waits until every other game is in the .dat
+        with open(self._sgf(g) + (".wait" if g == self.args.games - 1 else ""), "w") as f:
+            f.write(record + "\n")
+        self.release_last()
+
+    def release_last(self):
+        last = self._sgf(self.args.games - 1)
+        if all(g in self.rows for g in range(self.args.games)) and os.path.exists(last + ".wait"):
+            os.replace(last + ".wait", last)
+
+
+def start(args):
+    """The two programs and the console whose board decides the result."""
+    black = Console(args.black, args.verbose)
+    white = UsiEngine(args.white, args.usi_option, args.usi_byoyomi, args.verbose) if args.white_usi \
+        else Console(args.white, args.verbose)
+    black.name, white.name = "black", "white"
+    return black, white
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
-    ap.add_argument("--conf", required=True, help="restnet config .cfg")
-    ap.add_argument("--model", required=True, help="restnet model .pt")
-    ap.add_argument("--executable", default="build/shogi/restnet_shogi")
-    ap.add_argument("--conf_str",
-                    default="actor_select_action_by_count=true:"
-                            "actor_select_action_by_softmax_count=false:"
-                            "actor_use_dirichlet_noise=false",
-                    help="extra conf_str for restnet. Default = greedy play (pick "
-                         "the most-visited move), softmax sampling and Dirichlet "
-                         "noise off -- restnet's strongest play, matching the "
-                         "self-play Elo setup. Without this restnet samples moves "
-                         "at temperature 1 and plays far below its strength.")
-    ap.add_argument("--usi-engine", default="",
-                    help="path to the USI engine; leave out when --opponent-model is given")
-    ap.add_argument("--opponent-model", default="",
-                    help="play a second restnet model instead of a USI engine")
-    ap.add_argument("--random-opponent", action="store_true",
-                    help="play against uniformly random legal moves")
-    ap.add_argument("--seed", type=int, default=0, help="seed for --random-opponent")
-    ap.add_argument("--opponent-conf", default="",
-                    help="config for --opponent-model (default: --conf). The network "
-                         "shape comes from the model file, so one config serves both")
-    ap.add_argument("--usi-option", action="append", default=[],
-                    help="USI setoption, e.g. --usi-option Threads=1 (repeatable)")
-    ap.add_argument("--usi-cwd", default="", help="working directory for the USI engine")
-    ap.add_argument("--games", type=int, default=10)
-    ap.add_argument("--time-per-move", type=float, default=1.0,
-                    help="seconds per move for both sides (AZ paper: 1s for the "
-                         "training Elo tournament)")
-    ap.add_argument("--restnet-sim-cap", type=int, default=8000,
-                    help="max MCTS simulations restnet may run inside the per-move "
-                         "time limit. Needed because think_time_limit only STOPS the "
-                         "search early -- the search still ends at actor_num_simulation "
-                         "first (64 by default, ~0.1s), so it must be raised so that the "
-                         "time limit ends the search. Raise if restnet finishes before the time; "
-                         "bounded by tree-pool RAM = (cap+1) x tree_max_children nodes.")
-    ap.add_argument("--out", default="", help="write the result summary here")
-    ap.add_argument("--usi-byoyomi", type=float, default=0.0,
-                    help="seconds per move for the USI engine (default: --time-per-move). "
-                         "Set it when restnet runs a fixed number of simulations "
-                         "(--time-per-move 0) and NodesLimit stops the engine")
-    ap.add_argument("--openings", default="",
-                    help="starting positions (scripts/make_openings.py): each is played "
-                         "twice with colours swapped, cycling through the openings")
-    ap.add_argument("--record-dir", default="",
-                    help="save each game's moves here as a USI record "
-                         "(startpos moves ...), loadable in ShogiHome for review")
-    ap.add_argument("--verbose", action="store_true",
-                    help="print every USI line sent/received (for debugging)")
+    ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
+    ap.add_argument("-black", required=True, help="command of the first program (a MiniZero console)")
+    ap.add_argument("-white", required=True, help="command of the second program")
+    ap.add_argument("-games", type=int, required=True)
+    ap.add_argument("-sgffile", required=True, help="PREFIX of PREFIX.dat, PREFIX-N.sgf and PREFIX.lock")
+    ap.add_argument("-alternate", action="store_true", help="the programs change colours every game")
+    ap.add_argument("-auto", action="store_true", help="accepted as for gogui-twogtp")
+    ap.add_argument("-size", help="accepted as for gogui-twogtp; the board is 9x9")
+    ap.add_argument("-komi", help="accepted as for gogui-twogtp; shogi has no komi")
+    ap.add_argument("-openings", default="", help="starting positions (scripts/make_openings.py), each played "
+                    "twice with -alternate, cycling through the opening names")
+    ap.add_argument("-white-usi", action="store_true", help="the -white program is a USI engine")
+    ap.add_argument("-usi-option", action="append", default=[], help="setoption of the USI engine, NAME=VALUE")
+    ap.add_argument("-usi-byoyomi", type=float, default=0, help="milliseconds per move of the USI engine (go byoyomi)")
+    ap.add_argument("-verbose", action="store_true", help="print every command and reply")
     args = ap.parse_args()
+    if args.white_usi and args.usi_byoyomi <= 0:
+        sys.exit("give -usi-byoyomi with -white-usi")
 
-    if args.record_dir:
-        os.makedirs(args.record_dir, exist_ok=True)
-
-    if not os.path.isfile(args.model):
-        sys.exit(f"model not found: {args.model}")
-
-    # match restnet's thinking time to the USI engine's. Raise num_simulation to
-    # the cap so the time limit (not the 64-sim default) ends the search.
-    conf_str = args.conf_str
-    if args.time_per_move > 0:
-        extra = (f"actor_mcts_think_time_limit={args.time_per_move}:"
-                 f"actor_num_simulation={args.restnet_sim_cap}")
-        conf_str = (conf_str + ":" if conf_str else "") + extra
-
-    restnet = RestnetPlayer(args.executable, args.conf, args.model, conf_str)
-    if args.random_opponent:
-        usi = RandomOpponent(args.conf, args.seed)
-    elif args.opponent_model:
-        usi = RestnetOpponent(RestnetPlayer(args.executable,
-                                            args.opponent_conf or args.conf,
-                                            args.opponent_model, conf_str))
-    elif args.usi_engine:
-        usi = UsiEngine(args.usi_engine, args.usi_option, args.usi_cwd or None,
-                        verbose=args.verbose)
-    else:
-        sys.exit("give --usi-engine, --opponent-model or --random-opponent")
-
-    byoyomi_ms = 1000 * (args.usi_byoyomi or args.time_per_move)
-    openings = []
-    if args.openings:
-        by_name = {}
-        for row in open(args.openings):
-            name, _, _, moves = row.rstrip("\n").split("\t")
-            by_name.setdefault(name, []).append(moves.split())
-        names = list(by_name)  # cycle through the openings: one of each, then the next of each
-        openings = [(n, by_name[n][k]) for k in range(max(map(len, by_name.values())))
-                    for n in names if k < len(by_name[n])]
-
-    wins = draws = losses = 0
-    lines = []
+    lock = args.sgffile + ".lock"
+    try:
+        open(lock, "x").close()
+    except FileExistsError:
+        sys.exit(f"{lock} exists: another referee writes these files, or one stopped before it removed it")
+    openings = read_openings(args.openings) if args.openings else []
+    match = Match(args)
+    failed = 0
     t0 = time.time()
+    programs = None
     try:
         for g in range(args.games):
-            restnet_is_black = (g % 2 == 0)
+            if g in match.rows:
+                continue
+            if programs is None:
+                programs = start(args)
+            p1, p2 = programs
+            black, white = (p2, p1) if args.alternate and g % 2 else (p1, p2)
             name, opening = openings[g // 2] if openings else ("startpos", [])
-            t1 = time.time()
-            result, n_moves, game_moves = play_game(restnet, usi, restnet_is_black, byoyomi_ms,
-                                                    opening=opening)
-            if result == "R":
-                wins += 1
-            elif result == "U":
-                losses += 1
-            else:
-                draws += 1
-            tag = 'win ' if result == 'R' else 'loss' if result == 'U' else 'draw'
-            line = (f"game {g}: {tag}  moves={n_moves}  {time.time()-t1:.0f}s"
-                    f"  [restnet={'black' if restnet_is_black else 'white'}]  opening={name}")
-            print(line, flush=True)
-            lines.append(line)
-            if args.record_dir:
-                color = "black" if restnet_is_black else "white"
-                path = os.path.join(args.record_dir, f"game{g}_restnet-{color}_{tag.strip()}.usi")
-                with open(path, "w") as f:
-                    f.write(f"# restnet={color} result={tag.strip()} moves={n_moves} opening={name}\n")
-                    f.write("startpos moves " + " ".join(game_moves) + "\n")
+            try:
+                result, reason, moves, seconds = play_game(black, white, p1, opening)
+                record = p1.send("game_string")
+            except Exception as e:
+                print(f"game {g}: failed: {e}", flush=True)
+                failed += 1
+                for p in programs:
+                    p.close()
+                programs = None
+                continue
+            match.add(g, result, reason, moves, seconds, record)
+            print(f"game {g}: RES_B={result} {reason} moves={len(moves)} opening={name} "
+                  f"[black program plays {'white' if black is p2 else 'black'}]", flush=True)
+        match.release_last()
     finally:
-        restnet.close()
-        usi.close()
+        if programs:
+            for p in programs:
+                p.close()
+        os.remove(lock)
 
-    total = wins + draws + losses
-    score = wins + 0.5 * draws
-    summary = (
-        f"\n=== {restnet.name} vs {usi.name} ({args.time_per_move}s/move) ===\n"
-        f"games={total}  W-D-L = {wins}-{draws}-{losses}"
-        f"  score={score}/{total} ({100*score/max(total,1):.1f}%)\n"
-        f"total time: {(time.time()-t0)/60:.1f} min\n"
-    )
-    print(summary, flush=True)
-    if args.out:
-        with open(args.out, "w") as f:
-            f.write("\n".join(lines) + "\n" + summary)
+    wins = draws = 0
+    for g, row in match.rows.items():
+        p1_black = row[4] == "0"
+        wins += row[1] == ("1.000000" if p1_black else "-1.000000")
+        draws += row[1] == "0.000000"
+    total = len(match.rows)
+    print(f"\n=== {args.sgffile}: games={total}/{args.games} failed={failed}  black program W-D-L = "
+          f"{wins}-{draws}-{total - wins - draws}  score={(wins + draws / 2) / max(total, 1):.3f}  "
+          f"time {(time.time() - t0) / 60:.1f} min ===", flush=True)
+    sys.exit(1 if failed else 0)
 
 
 if __name__ == "__main__":

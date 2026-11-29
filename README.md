@@ -238,6 +238,22 @@ mkdir -p ${output_dir}
 
 It will generate a directory `./experiments-results/R3RRT_vs_katago_b10c128`
 
+#### Shogi: a model against YaneuraOu
+
+gogui-twogtp checks moves on a Go board, so shogi games go through `scripts/usi_bridge.py`, which takes the same options and writes the same `.dat` file. YaneuraOu plays without its book and resigns at -900 centipawns; `EvalDir=eval` is Suisho 5 and `EvalDir=eval_elmo` is Elmo; `NodesLimit` weakens it.
+
+```bash
+model="models/9x9_shogi/eval/10R/model/weight_iter_100000.pt"
+search="actor_use_gumbel=false:actor_select_action_by_count=true:actor_select_action_by_softmax_count=false:actor_use_dirichlet_noise=false:actor_use_gumbel_noise=false:actor_mcts_think_batch_size=8:actor_mcts_think_time_limit=5:actor_num_simulation=3000:zero_disable_resign_ratio=0"
+mkdir -p experiments-results/10R_vs_yaneuraou
+python3 scripts/usi_bridge.py \
+    -black "build/shogi/restnet_shogi -conf_file configs/9x9_shogi/10R-bigserver.cfg -conf_str \"${search}:nn_file_name=${model}\"" \
+    -white "/workspace/engines/YaneuraOu/source/YaneuraOu-by-gcc" -white-usi -usi-byoyomi 5000 \
+    -usi-option Threads=1 -usi-option USI_Hash=1024 -usi-option NetworkDelay=0 -usi-option NetworkDelay2=0 \
+    -usi-option EvalDir=eval -usi-option USI_OwnBook=false -usi-option ResignValue=900 -usi-option NodesLimit=0 \
+    -games 100 -alternate -openings data/openings.tsv -sgffile experiments-results/10R_vs_yaneuraou/fight
+```
+
 ### Defending Against the Cyclic-Adversary
 To reprodce the experiment of defending against the cyclic-adversary in the Subsection 4.2, use the following commands: 
 ```
