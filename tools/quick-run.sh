@@ -35,11 +35,11 @@ usage() {
         ;;
     self-eval)
         echo "Usage: $0 self-eval GAME_TYPE FOLDER [CONF_FILE] [INTERVAL] [GAMENUM] [OPTION]..."
-        find ./ ../ -maxdepth 2 -name self-eval.sh -exec {} -h \; -quit | tail -n+2 | grep -Ev "^ +-[hb][, ]|sp_executable_file"
+        find ./ ../ -maxdepth 2 -name self-eval.sh -exec {} -h \; -quit | tail -n+2 | grep -Ev "^ +-[hb][, ]|sp_executable_file|twogtp"
         ;;
     fight-eval)
         echo "Usage: $0 fight-eval GAME_TYPE FOLDER1 FOLDER2 [CONF_FILE1] [CONF_FILE2] [INTERVAL] [GAMENUM] [OPTION]..."
-        find ./ ../ -maxdepth 2 -name fight-eval.sh -exec {} -h \; -quit | tail -n+2 | grep -Ev "^ +-[hb][, ]|sp_executable_file"
+        find ./ ../ -maxdepth 2 -name fight-eval.sh -exec {} -h \; -quit | tail -n+2 | grep -Ev "^ +-[hb][, ]|sp_executable_file|twogtp"
         ;;
     console)
         echo "Usage: $0 console GAME_TYPE FOLDER|MODEL [CONF_FILE] [OPTION]..."
@@ -250,6 +250,7 @@ while [[ $1 ]]; do
     -gen)               gen_conf_file=$2; shift; ;;
     -s)                 eval_start_index=$2; shift; ;;
     -d)                 eval_folder_name=$2; shift; ;;
+    --openings)         openings=$2; shift; ;;
     -p|--port)          port=$2; zero_server_port=$2; shift; ;;
     -h)                 usage $mode; exit 0; ;;
     *)                  log ERR "Unsupported argument: $1"; exit 1; ;;
@@ -580,6 +581,7 @@ elif [[ $mode == self-eval ]]; then # ================================ SELF-EVAL
     opts+=(-d ${eval_folder_name:=self_eval})
     opts+=(--num_threads ${num_threads:=2})
     [[ $conf_str ]] && opts+=(-conf_str $conf_str)
+    [[ $openings ]] && opts+=(--openings $openings)
 
     $launch tools/self-eval.sh $game $eval_dir $conf_file $eval_interval $eval_game_num ${opts[@]} 2>&1 | colorize OUT_EVAL
     code=${PIPESTATUS[0]}
@@ -626,6 +628,7 @@ elif [[ $mode == fight-eval ]]; then # ================================ FIGHT-EV
     opts+=(-d ${eval_folder_name:=$(basename ${eval_dir})_vs_$(basename ${eval_dir_2})_eval})
     opts+=(--num_threads ${num_threads:=2})
     [[ $conf_str ]] && opts+=(-conf_str $conf_str)
+    [[ $openings ]] && opts+=(--openings $openings)
 
     $launch tools/fight-eval.sh $game $eval_dir $eval_dir_2 $conf_file $conf_file_2 $eval_interval $eval_game_num ${opts[@]} 2>&1 | colorize OUT_EVAL
     code=${PIPESTATUS[0]}
