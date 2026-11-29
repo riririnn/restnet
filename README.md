@@ -240,7 +240,7 @@ It will generate a directory `./experiments-results/R3RRT_vs_katago_b10c128`
 
 #### Shogi
 
-gogui-twogtp checks moves on a Go board, so for shogi the same scripts call `scripts/usi_bridge.py`, which takes gogui-twogtp's options and writes the same files (`.dat`, `-N.sgf`, `.lock`), plus `-search.tsv` with the simulations and seconds of every move. `configs/9x9_shogi/eval.cfg` holds the evaluation search (5 s per move, no Gumbel). One console of it takes about 9.5 GB, so play one game at a time (`--num_threads 1`) unless the machine has memory for four.
+gogui-twogtp checks moves on a Go board, so for shogi the same scripts call `scripts/match/usi_bridge.py`, which takes gogui-twogtp's options and writes the same files (`.dat`, `-N.sgf`, `.lock`), plus `-search.tsv` with the simulations and seconds of every move. `configs/9x9_shogi/eval.cfg` holds the evaluation search (5 s per move, no Gumbel). One console of it takes about 9.5 GB, so play one game at a time (`--num_threads 1`) unless the machine has memory for four.
 
 Two trained models, the same iteration of each (as for the other games; the result is read with `minizero/tools/eval.py`):
 ```bash
@@ -249,7 +249,7 @@ tools/quick-run.sh fight-eval shogi models/9x9_shogi/rl_10R_from_sl models/9x9_s
 python3 minizero/tools/eval.py -in_dir models/9x9_shogi/rl_10R_from_sl/rl_10R_from_sl_vs_rl_R3RRT_from_sl_eval
 ```
 
-A model against YaneuraOu: the opponent's command is a USI engine, and the options after the eighth argument go to `scripts/usi_bridge.py`. YaneuraOu plays without its book and resigns at -900 centipawns; `EvalDir=eval` is Suisho 5 and `EvalDir=eval_elmo` is Elmo; `NodesLimit` weakens it.
+A model against YaneuraOu: the opponent's command is a USI engine, and the options after the eighth argument go to `scripts/match/usi_bridge.py`. YaneuraOu plays without its book and resigns at -900 centipawns; `EvalDir=eval` is Suisho 5 and `EvalDir=eval_elmo` is Elmo; `NodesLimit` weakens it.
 ```bash
 ./scripts/playing-performance-go.sh shogi 9 models/9x9_shogi/eval/10R/model/weight_iter_100000.pt configs/9x9_shogi/eval.cfg \
     /workspace/engines/YaneuraOu/source/YaneuraOu-by-gcc 0 100 experiments-results/10R_vs_yaneuraou \

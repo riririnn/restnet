@@ -57,10 +57,10 @@ if [ ! -d "${EVAL_FOLDER}" ];then
     mkdir -p $EVAL_FOLDER
 fi
 
-# gogui-twogtp checks moves on a Go board, so shogi games go to scripts/usi_bridge.py (same options)
+# gogui-twogtp checks moves on a Go board, so shogi games go to scripts/match/usi_bridge.py (same options)
 TWOGTP=gogui-twogtp
 if [ $GAME_TYPE == "shogi" ]; then
-    TWOGTP="python3 scripts/usi_bridge.py"
+    TWOGTP="python3 scripts/match/usi_bridge.py"
 fi
 
 echo "GPUID: $GPU_LIST, Current players: ${MODEL1}_vs_${MODEL2}, Game num $GAMENUM $BOARD_SIZE"

@@ -3,7 +3,7 @@ set -e
 
 usage(){
     echo "Usage: ./playing-performance-go.sh [Game Type] [Board Size] [Model File] [Configuration File] [Opponent's Command] [GPU List] [Num Games] [Save Folder]"
-    echo "  shogi: the opponent is a USI engine, and more options for scripts/usi_bridge.py may follow"
+    echo "  shogi: the opponent is a USI engine, and more options for scripts/match/usi_bridge.py may follow"
     echo "         (-usi-byoyomi MS, -usi-option NAME=VALUE, -openings FILE, -threads N)"
 }
 
@@ -58,8 +58,8 @@ fi
 
 echo "GPUID: $GPU_LIST, Current players: ${MODEL1}, Game num $GAMENUM $BOARD_SIZE"
 if [ $GAME_TYPE == "shogi" ]; then
-    # gogui-twogtp checks moves on a Go board, so shogi games go to scripts/usi_bridge.py (same options)
-    CUDA_VISIBLE_DEVICES=$GPU_LIST python3 scripts/usi_bridge.py -black "$BLACK" -white "$WHITE" -white-usi -games $GAMENUM -sgffile $SGFFILE -alternate -auto "${@:9}"
+    # gogui-twogtp checks moves on a Go board, so shogi games go to scripts/match/usi_bridge.py (same options)
+    CUDA_VISIBLE_DEVICES=$GPU_LIST python3 scripts/match/usi_bridge.py -black "$BLACK" -white "$WHITE" -white-usi -games $GAMENUM -sgffile $SGFFILE -alternate -auto "${@:9}"
 else
     CUDA_VISIBLE_DEVICES=$GPU_LIST gogui-twogtp -black "$BLACK" -white "$WHITE" -games $GAMENUM -sgffile $SGFFILE -alternate -auto -size $BOARD_SIZE -komi $KOMI -threads 2
 fi

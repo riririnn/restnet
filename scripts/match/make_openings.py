@@ -7,7 +7,7 @@ at least 2,000 games of each opening. Every move is checked against minizero's
 legal moves, so a position that minizero cannot reach is never written.
 
 Run inside the container (env_py is built for its python):
-  PYTHONPATH=build/shogi python3 scripts/make_openings.py data/2chkifu/2chkifu_csa.zip \
+  PYTHONPATH=build/shogi python3 scripts/match/make_openings.py data/2chkifu/2chkifu_csa.zip \
       --conf configs/9x9_shogi/RRTRRT-bigserver.cfg --per-opening 2000 --out data/openings.tsv
 """
 import argparse

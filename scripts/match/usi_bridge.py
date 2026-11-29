@@ -18,7 +18,7 @@ command (its cfg and -conf_str), as for the other games. Both kinds of program
 write the moves as USI strings ('7g7f'), so the moves are passed on as they are.
 
 Usage (inside the container, from /workspace):
-    python3 scripts/usi_bridge.py -black "CMD" -white "CMD" -games N -sgffile PREFIX \\
+    python3 scripts/match/usi_bridge.py -black "CMD" -white "CMD" -games N -sgffile PREFIX \\
         [-alternate] [-threads N] [-openings FILE] [-white-usi] [-usi-option NAME=VALUE]... [-usi-byoyomi MS] [-verbose]
 """
 
@@ -200,7 +200,7 @@ class UsiEngine:
 
 
 def read_openings(path):
-    """The starting positions of scripts/make_openings.py (name, source, plies, USI moves),
+    """The starting positions of scripts/match/make_openings.py (name, source, plies, USI moves),
     ordered one of each name, then the next of each name."""
     by_name = {}
     for row in open(path):
@@ -289,7 +289,7 @@ class Match:
         return "".join([
             "# Black: console\n", f"# BlackCommand: {a.black}\n",
             f"# Date: {time.strftime('%Y-%m-%d %H:%M:%S %Z')}\n", f"# Host: {socket.gethostname()}\n",
-            f"# Openings: {a.openings or '-'}\n", "# Referee: scripts/usi_bridge.py\n",
+            f"# Openings: {a.openings or '-'}\n", "# Referee: scripts/match/usi_bridge.py\n",
             f"# White: {'usi' if a.white_usi else 'console'}\n", f"# WhiteCommand: {a.white}\n",
             "#\n", "#" + "\t".join(COLUMNS) + "\n",
         ])
@@ -346,7 +346,7 @@ def main():
     ap.add_argument("-size", help="accepted as for gogui-twogtp; the board is 9x9")
     ap.add_argument("-komi", help="accepted as for gogui-twogtp; shogi has no komi")
     ap.add_argument("-threads", type=int, default=1, help="games played at the same time, each with its own programs")
-    ap.add_argument("-openings", default="", help="starting positions (scripts/make_openings.py), each played "
+    ap.add_argument("-openings", default="", help="starting positions (scripts/match/make_openings.py), each played "
                     "twice with -alternate, cycling through the opening names and starting again after the last")
     ap.add_argument("-white-usi", action="store_true", help="the -white program is a USI engine")
     ap.add_argument("-usi-option", action="append", default=[], help="setoption of the USI engine, NAME=VALUE")
