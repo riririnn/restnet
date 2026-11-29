@@ -64,7 +64,7 @@ usage() {
         echo "Required arguments:"
         echo "  GAME_TYPE: ${support_games[@]}"
         echo "  ACTION: one of"
-        echo "    data     [BUILD_ARG]...          collect game records into a dataset"
+        echo "    data     RAW_DIR OUT_DIR [ARG]... build a dataset from floodgate CSA records (scripts/bootstrap/build_floodgate.py)"
         echo "    train    NAME STEPS [CFG]        pretrain a model from scratch"
         echo "    resume   NAME STEPS [CFG]        continue from the latest checkpoint"
         echo ""
@@ -149,7 +149,7 @@ pretrain) # ACTION [ARG]...
     action=${1:?$(usage pretrain)}; shift
     case "$action" in
     data)
-        exec python3 scripts/bootstrap/build_dataset.py "$@"
+        exec python3 scripts/bootstrap/build_floodgate.py "$@"
         ;;
     train | resume)
         name=models/${1#models/}; [[ $1 ]] || usage pretrain; shift   # runs live under models/
@@ -163,8 +163,8 @@ pretrain) # ACTION [ARG]...
             mkdir -p "$name/model" # save_model() writes there but does not create it
         fi
         # append so a resume keeps the earlier run in the same file
-        # DATA names the dataset folder (train.sgf and test.sgf); scripts/bootstrap writes them
-        data=${DATA:-data/bootstrap/sgf}
+        # DATA names the dataset folder (train.sgf and test.sgf); scripts/bootstrap/build_floodgate.py writes them
+        data=${DATA:-data/floodgate/sgf_2250}
         env PYTHONPATH=. python3 -u restnet/learner/supervised_learning_bv_train.py \
             "$game" "$name" "$model" "${1:-configs/9x9_shogi/RRTRRT-bootstrap.cfg}" "$steps" \
             "$data/train.sgf" "$data/test.sgf" 2>&1 |
