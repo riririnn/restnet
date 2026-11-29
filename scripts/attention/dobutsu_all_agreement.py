@@ -1,6 +1,6 @@
 """Agreement with the complete analysis over every dobutsu position.
 
-Reads the records of scripts/dobutsu_all.cc and judges each one by the network's own
+Reads the records of scripts/attention/dobutsu_all.cc and judges each one by the network's own
 move, with no search: the legal move with the highest policy.
 
   check FILE   records of `dobutsu_all sample`: how often the four orientations of a

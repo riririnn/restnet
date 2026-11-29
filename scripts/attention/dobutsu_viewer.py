@@ -9,7 +9,7 @@ The rest of the page is ours, not theirs: how often a model's policy picks a mov
 the analysis calls best on the optimal line, and the model's attention.
 
 Usage (inside the container, from /workspace):
-    PYTHONPATH=build/dobutsu python3 scripts/dobutsu_viewer.py
+    PYTHONPATH=build/dobutsu python3 scripts/attention/dobutsu_viewer.py
 """
 import re
 import subprocess
@@ -312,7 +312,7 @@ def attention_net(path):
     """
     if path not in _ATTN:
         import torch
-        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
         from xai_analysis import load_python_model
 
         ts = torch.jit.load(path, map_location="cpu")
@@ -458,13 +458,13 @@ def validity_detail(name, block, head):
     return sorted(rows, key=lambda r: -r[5])
 
 
-PRESETS = RECORDS + "/attention_presets.npz"   # scripts/attention_presets.py dobutsu
+PRESETS = RECORDS + "/attention_presets.npz"   # scripts/attention/attention_presets.py dobutsu
 CODE = {1: "c", 2: "e", 3: "g", 4: "h", 5: "l"}   # Tanaka's piece codes, as in dobutsu_all_agreement
 
 
 def position_input(line, rec=None):
     """(input, board rows, hands, black to move) from a move line, or from one record of
-    scripts/dobutsu_all.cc, which has no move line (the input is built as
+    scripts/attention/dobutsu_all.cc, which has no move line (the input is built as
     dobutsu_all_agreement.features() builds it)."""
     import torch
     if rec is None:
@@ -648,7 +648,7 @@ def block_statistics(per_orient=10000, seed=5, ig_positions=1000, ig_seed=1):
     import torch
     import dobutsu_all_agreement as A
     from attention_presets import PART, TOTAL
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from xai_analysis import integrated_gradients_inputs
     paths = dict(attention_arch_choices())
     rng = np.random.default_rng(seed)
@@ -1090,7 +1090,7 @@ def ig_figure(path, rec, action, label, bare=False, parts=False, baseline="zero"
     from matplotlib.lines import Line2D
     import dobutsu_all_agreement as A
     from attention_presets import dobutsu_move
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from xai_analysis import DOBUTSU_PIECE_PLANES, integrated_gradients_inputs, pieces_removed
     plt.rcParams["font.family"] = ["IPAMincho", "DejaVu Sans"]
     model = A.load(path, "cpu")

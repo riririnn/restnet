@@ -1,14 +1,14 @@
 #!/bin/bash
 # Every statistic behind the GPW 2026 poster (gpw_paper/poster_parts.md).
-# Inside the container, from /workspace:  scripts/gpw_statistics.sh [STEP ...]   (no STEP: all)
+# Inside the container, from /workspace:  scripts/attention/gpw_statistics.sh [STEP ...]   (no STEP: all)
 # Dobutsu runs on the CPU (about 3 minutes per model and draw); the 9x9 part of peaked, shogi and ig use the GPU.
 # Tables are written as CSV next to their inputs; nothing outside data/ and models/ is written.
 set -e -o pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 
 T=data/dobutsu_tablebase/dobutsu   # Tanaka's complete analysis (not in git)
 D=data/dobutsu_all
-R=scripts/attention_move_rank.py
+R=scripts/attention/attention_move_rank.py
 PAPER=$(ls models/dobutsu/new/*/model/weight_iter_40000.pt)   # the paper's 11 models (40,000 steps)
 REP=$(ls models/dobutsu/old/*_rep/model/weight_iter_110000.pt)  # an earlier, separate run (110,000 steps)
 SL9="models/9x9_shogi/fg_10T_weight_iter_150000.pt models/9x9_shogi/fg_R3RRT_weight_iter_150000.pt"
@@ -17,7 +17,7 @@ SELF9=models/9x9_shogi/eval/R3RRT/model/weight_iter_100000.pt   # the paper's se
 RL9="models/9x9_shogi/eval/10T_fg/weight_iter_250000.pt models/9x9_shogi/eval/rl_R3RRT_from_sl/weight_iter_250000.pt"   # self-play from the SL weights
 
 step_records() {   # 100,000 random positions in 4 orientations with every move's outcome, three draws
-    [ -x $D/dobutsu_all ] || g++ -O3 -DNDEBUG -fopenmp -Wno-deprecated -I$T scripts/dobutsu_all.cc \
+    [ -x $D/dobutsu_all ] || g++ -O3 -DNDEBUG -fopenmp -Wno-deprecated -I$T scripts/attention/dobutsu_all.cc \
         $T/dobutsu.cc $T/allStateTable.cc $T/winLoseTable.cc -o $D/dobutsu_all
     for s in 1 2 3; do
         [ -e $D/moves_100k_seed$s.bin ] || $D/dobutsu_all $T moves 100000 $s $D/moves_100k_seed$s.bin
@@ -94,7 +94,7 @@ step_shogi_more() {   # 9x9: untrained weights and the reverse direction for the
 step_ig() {   # IG against other attributions on the paper's models (GPU); summaries next to the saved results
     for a in 6T RRTRRT 6R; do
         n=$([ $a = 6T ] && echo 1000 || echo 500)
-        python3 scripts/ig_statistics.py run $D/moves_100k_seed1.bin $D/ig_$a.npy models/dobutsu/new/$a/model/weight_iter_40000.pt --positions $n | tee $D/ig_$a.txt
+        python3 scripts/attention/ig_statistics.py run $D/moves_100k_seed1.bin $D/ig_$a.npy models/dobutsu/new/$a/model/weight_iter_40000.pt --positions $n | tee $D/ig_$a.txt
     done
 }
 
@@ -142,8 +142,8 @@ step_v2_hand() {   # the model's drops in v2: the change of the weights from the
 step_v2_ig() {   # as step_ig, for v2 (positions as the paper: 6T 1,000, RRTRRT and 6R 500), and the per-plane table (Czech et al.'s figure 5)
     for a in 6T RRTRRT 6R; do
         n=$([ $a = 6T ] && echo 1000 || echo 500)
-        python3 scripts/ig_statistics.py run $D/moves_100k_seed1.bin $D2/ig_v2_$a.npy models/dobutsu/v2/$a/model/weight_iter_40000.pt --positions $n | tee $D2/ig_v2_$a.txt
-        python3 scripts/ig_statistics.py planes $D2/ig_v2_$a.npy | tee $D2/ig_planes_v2_$a.txt
+        python3 scripts/attention/ig_statistics.py run $D/moves_100k_seed1.bin $D2/ig_v2_$a.npy models/dobutsu/v2/$a/model/weight_iter_40000.pt --positions $n | tee $D2/ig_v2_$a.txt
+        python3 scripts/attention/ig_statistics.py planes $D2/ig_v2_$a.npy | tee $D2/ig_planes_v2_$a.txt
     done
 }
 
@@ -153,21 +153,21 @@ step_ig9() {   # 9x9: IG from the all-zero input and from the pieces removed, on
               RL_R3RRT_from_SL:models/9x9_shogi/eval/rl_R3RRT_from_sl/weight_iter_250000.pt \
               selfplay_R3RRT:$SELF9 selfplay_10R:models/9x9_shogi/eval/10R/model/weight_iter_100000.pt; do
         t=${tm%%:*}; m=${tm#*:}
-        python3 scripts/ig_statistics.py shogi $FLOODGATE_TEST data/floodgate/ig_zr_$t.npy $m --positions 500 --baselines zero,removed | tee data/floodgate/ig_zr_$t.txt
-        python3 scripts/ig_statistics.py planes data/floodgate/ig_zr_$t.npy | tee data/floodgate/ig_planes_$t.txt
+        python3 scripts/attention/ig_statistics.py shogi $FLOODGATE_TEST data/floodgate/ig_zr_$t.npy $m --positions 500 --baselines zero,removed | tee data/floodgate/ig_zr_$t.txt
+        python3 scripts/attention/ig_statistics.py planes data/floodgate/ig_zr_$t.npy | tee data/floodgate/ig_planes_$t.txt
     done
 }
 
 step_v2_agreement() {   # agreement with the complete analysis over every position, both orientations (GPU; full was made on 11-11)
     for o in full full_o2; do
-        python3 scripts/dobutsu_all_agreement.py full $D2/$o | tee $D2/$o.log
+        python3 scripts/attention/dobutsu_all_agreement.py full $D2/$o | tee $D2/$o.log
     done
 }
 
 step_v2_presets() {   # the v2 viewer's files: the lost wins of 10,000 random positions (as the 10-17 check of the paper's models), then the presets (CPU)
     [ -e $D2/sample_10k_seed1.bin ] || $D/dobutsu_all $T sample 10000 1 $D2/sample_10k_seed1.bin
-    python3 scripts/dobutsu_all_agreement.py check $D2/sample_10k_seed1.bin --device cpu | tee $D2/sample_10k_seed1.txt
-    PYTHONPATH=build/dobutsu python3 scripts/attention_presets.py dobutsu
+    python3 scripts/attention/dobutsu_all_agreement.py check $D2/sample_10k_seed1.bin --device cpu | tee $D2/sample_10k_seed1.txt
+    PYTHONPATH=build/dobutsu python3 scripts/attention/attention_presets.py dobutsu
 }
 
 step_v2_peaked() {   # as the dobutsu part of step_peaked, for v2
@@ -175,7 +175,7 @@ step_v2_peaked() {   # as the dobutsu part of step_peaked, for v2
 }
 
 step_v2_lion() {   # the paper's figure 5 for v2 (from the lion, 6T block 5 head 3) and its simple baselines on seeds 5-8 (CPU)
-    PYTHONPATH=build/dobutsu python3 -c "import sys; sys.path.insert(0, 'scripts'); import dobutsu_viewer as V; print(V.head_statistics()[1]); print(V.lion_controls())" | tee $D2/lion_controls_v2.txt
+    PYTHONPATH=build/dobutsu python3 -c "import sys; sys.path.insert(0, 'scripts/attention'); import dobutsu_viewer as V; print(V.head_statistics()[1]); print(V.lion_controls())" | tee $D2/lion_controls_v2.txt
 }
 
 steps=${@:-records teacher controls other_run training ablation splits peaked shogi examples hand ig v2_teacher v2_controls v2_training v2_ablation v2_splits v2_peaked v2_hand v2_ig v2_presets v2_lion}

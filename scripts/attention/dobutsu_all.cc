@@ -1,10 +1,10 @@
 // Every position of Tanaka's complete analysis of dobutsu shogi, with its legal, best
 // and winning moves written as the action ids of our network (in the mover's frame).
-// scripts/dobutsu_all_agreement.py reads the output.
+// scripts/attention/dobutsu_all_agreement.py reads the output.
 //
 // Build (Tanaka's sources are his, so they stay in data/ and are not committed):
 //   T=data/dobutsu_tablebase/dobutsu
-//   g++ -O3 -DNDEBUG -fopenmp -Wno-deprecated -I$T scripts/dobutsu_all.cc \
+//   g++ -O3 -DNDEBUG -fopenmp -Wno-deprecated -I$T scripts/attention/dobutsu_all.cc \
 //       $T/dobutsu.cc $T/allStateTable.cc $T/winLoseTable.cc -o data/dobutsu_all/dobutsu_all
 // NDEBUG as in Tanaka's Makefile: nextMoves() asserts that it is never called on a
 // finished position (a lion can be taken, or has made the try), and we need the moves
@@ -16,7 +16,7 @@
 //   dobutsu_all TABLEDIR text IN OUT                    positions in checkState's format
 //   dobutsu_all TABLEDIR moves N SEED OUT               N random states in all 4 orientations,
 //                                                       with the outcome of every legal move
-//                                                       (MoveRecord; scripts/attention_move_rank.py)
+//                                                       (MoveRecord; scripts/attention/attention_move_rank.py)
 // ORIENT: 0 as stored (black to move), 1 mirrored, 2 turned round (white to move),
 // 3 turned round and mirrored. The answer is the same in all four; our input is not.
 #include "dobutsu.h"
@@ -132,7 +132,7 @@ void write(std::vector<std::pair<uint32_t, int> > const& jobs, AllStateTable con
 
 
 // One position with every legal move and its outcome, for comparing the attention weight
-// of a move with how good the move is (scripts/attention_move_rank.py).
+// of a move with how good the move is (scripts/attention/attention_move_rank.py).
 const int kMaxMoves = 64;
 #pragma pack(push, 1)
 struct MoveRecord {
@@ -200,7 +200,7 @@ void writeMoves(std::vector<std::pair<uint32_t, int> > const& jobs, AllStateTabl
 int main(int argc, char** argv)
 {
     if (argc < 5) {
-        fprintf(stderr, "usage: see the top of scripts/dobutsu_all.cc\n");
+        fprintf(stderr, "usage: see the top of scripts/attention/dobutsu_all.cc\n");
         return 1;
     }
     string dir = argv[1], mode = argv[2];

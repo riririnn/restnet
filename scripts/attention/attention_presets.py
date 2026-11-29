@@ -1,6 +1,6 @@
 """Problem positions for the Attention Map presets of the two viewers.
 
-  dobutsu  -> data/dobutsu_all_v2/attention_presets.npz, read by scripts/dobutsu_viewer.py
+  dobutsu  -> data/dobutsu_all_v2/attention_presets.npz, read by scripts/attention/dobutsu_viewer.py
              lost : wins where the network chose a move that is not a win (data/dobutsu_all_v2/lost_wins.csv),
                     orientations 0 and 2 only, 5 at random per model and orientation
              split: 6T and 6R disagree on a win (moves to the end >= 1) in 200,000
@@ -31,8 +31,8 @@
              with the move the network played
 
 Run inside the container:
-  python3 scripts/attention_presets.py dobutsu --device cuda
-  PYTHONPATH=build/shogi python3 scripts/attention_presets.py shogi
+  python3 scripts/attention/attention_presets.py dobutsu --device cuda
+  PYTHONPATH=build/shogi python3 scripts/attention/attention_presets.py shogi
 """
 import argparse
 import csv
@@ -46,7 +46,7 @@ import numpy as np
 PART = 5_000_000  # records per file of RECORDS/full*/
 SAMPLE = 200_000  # random positions searched for split and drop
 TOTAL = 246_803_167
-RECORDS = "data/dobutsu_all_v2"   # records of scripts/dobutsu_all.cc
+RECORDS = "data/dobutsu_all_v2"   # records of scripts/attention/dobutsu_all.cc
 MODELS = "models/dobutsu/v2"      # runs of the environment that turns the board to the side to move
 
 

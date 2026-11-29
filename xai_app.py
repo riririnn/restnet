@@ -201,7 +201,7 @@ def _sgf_value_chart(sgf_path: str, game_idx: int) -> tuple[str, Image.Image | N
 
 
 BESTMOVE_FILE = "data/9x9_attention_bestmoves.npz"
-PREMATE_FILE = "data/9x9_attention_premate.npz"   # scripts/attention_presets.py shogi
+PREMATE_FILE = "data/9x9_attention_premate.npz"   # scripts/attention/attention_presets.py shogi
 BEST_ENGINE = "棋譜28局の局面と、水匠5（やねうら王、1秒）の手"
 BEST_MATE = "1手詰めの問題と正解手（プリセット）"
 BEST_ENGINE_MATE = "棋譜28局の局面のうち、水匠5 が詰みを示した局面と、水匠5 の手"
@@ -210,7 +210,7 @@ BEST_DROP = "棋譜28局の局面のうち、水匠5 の手が駒打ちの局面
 BEST_BLUNDER = "棋譜28局の局面のうち、モデルが水匠5 と違う手を指し、水匠5 の評価が300以上下がった局面と、モデルが指した手（悪手）"
 BEST_SL10T = "floodgate の test の局面と、SL の 10T の手（重みが集中し、重みが最大のマスが行き先と一致した局面）"
 BEST_SLR3 = "floodgate の test の局面と、SL の R3(RRT) の手（重みが集中し、重みが最大のマスが行き先と一致した局面）"
-# scripts/attention_move_rank.py shogi ... --examples (scripts/gpw_statistics.sh, step_examples)
+# scripts/attention/attention_move_rank.py shogi ... --examples (scripts/attention/gpw_statistics.sh, step_examples)
 EXAMPLE_FILES = {BEST_SL10T: ("data/9x9_attention_examples_SL_10T.npz", "SL の 10T"),
                  BEST_SLR3: ("data/9x9_attention_examples_SL_R3RRT.npz", "SL の R3(RRT)")}
 BEST_SETS = [BEST_ENGINE, BEST_MATE, BEST_ENGINE_MATE, BEST_PREMATE, BEST_DROP, BEST_BLUNDER, BEST_SL10T, BEST_SLR3]

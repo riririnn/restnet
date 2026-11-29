@@ -6,13 +6,13 @@ move (by the complete analysis: a win is better the sooner, a loss the later) ge
 weight; equal weights count half. 0.5 is chance. A drop has no origin square, so its score is
 the mean weight the destination receives from every square, compared among drops only.
 
-Positions: `dobutsu_all TABLEDIR moves N SEED OUT` (scripts/dobutsu_all.cc) writes N random
+Positions: `dobutsu_all TABLEDIR moves N SEED OUT` (scripts/attention/dobutsu_all.cc) writes N random
 positions of the complete analysis in all 4 orientations with the outcome of every legal move.
 Positions where the opponent's lion can be taken or the try is already made are left out.
 
 Usage:
-  python3 scripts/attention_move_rank.py dobutsu RECORDS OUT.csv MODEL.pt [MODEL.pt ...]
-  python3 scripts/attention_move_rank.py shogi GAMES.sgf OUT.csv MODEL.pt [MODEL.pt ...] [--sample F] [--seed S]
+  python3 scripts/attention/attention_move_rank.py dobutsu RECORDS OUT.csv MODEL.pt [MODEL.pt ...]
+  python3 scripts/attention/attention_move_rank.py shogi GAMES.sgf OUT.csv MODEL.pt [MODEL.pt ...] [--sample F] [--seed S]
   --peaked instead: per head, how far the weights are from even (the largest weight from each square
   times the number of squares, averaged; 1 = even)
   --examples LINE_MODEL.pt [--batches N] instead: the line of "not even" is the largest weight x 81 of
@@ -34,7 +34,7 @@ import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import dobutsu_all_agreement as A  # noqa: E402  the rebuilt environment's planes
 from xai_analysis import load_python_model  # noqa: E402
 
@@ -518,7 +518,7 @@ def variants(model_path, r, p, layout, device="cpu"):
 
 def shogi_env(config="configs/9x9_shogi/10T-bootstrap.cfg"):
     from xai_analysis import _load_build_so
-    root = Path(__file__).resolve().parent.parent
+    root = Path(__file__).resolve().parents[2]
     env_py = _load_build_so(str(root / "build" / "shogi"), "env_py")
     env_py.init(str(root / config))
     return env_py

@@ -1,16 +1,16 @@
 """IG and other attributions on the paper's dobutsu models, compared over many positions.
 
-  python3 scripts/ig_statistics.py check MODEL.pt
+  python3 scripts/attention/ig_statistics.py check MODEL.pt
       figure 2 of the paper again (IG from the all-zero input) and the exact Shapley values of the
       same position, before anything new is trusted
-  python3 scripts/ig_statistics.py run RECORDS OUT.npy MODEL.pt [--positions N] [--seed S] [--steps K]
+  python3 scripts/attention/ig_statistics.py run RECORDS OUT.npy MODEL.pt [--positions N] [--seed S] [--steps K]
       N positions of each set (the opponent's lion can be taken / every other unfinished position)
-      from RECORDS (scripts/dobutsu_all.cc, moves mode: each position in 4 orientations); every
+      from RECORDS (scripts/attention/dobutsu_all.cc, moves mode: each position in 4 orientations); every
       attribution of every piece, for the value (seen from the side to move) and for the
       probability of the model's own move; then the comparison tables
-  python3 scripts/ig_statistics.py shogi GAMES.sgf OUT.npy MODEL.pt [--positions N] [--steps K] [--samples S] [--baselines a,b]
+  python3 scripts/attention/ig_statistics.py shogi GAMES.sgf OUT.npy MODEL.pt [--positions N] [--steps K] [--samples S] [--baselines a,b]
       the same for the 9x9 SL models on floodgate positions, from the baselines of SHOGI_BASELINES
-  python3 scripts/ig_statistics.py planes OUT.npy
+  python3 scripts/attention/ig_statistics.py planes OUT.npy
       the IG of each input plane (summed over the squares), averaged over the inputs as Czech et al.
       (ECAI 2024, figure 5) average each channel's attribution to the value; for run's or shogi's results
 
@@ -31,7 +31,7 @@ import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from attention_move_rank import MOVE_RECORD, decode, features_paper  # noqa: E402
 import dobutsu_all_agreement as A  # noqa: E402  the rebuilt environment's 19 planes (board turned to the side to move)
 from xai_analysis import integrated_gradients_inputs, load_python_model  # noqa: E402
@@ -652,9 +652,9 @@ def main():
     mode = sys.argv[1]
     if mode == "check":
         return check(sys.argv[2])
-    if mode == "planes":   # python3 scripts/ig_statistics.py planes OUT.npy
+    if mode == "planes":   # python3 scripts/attention/ig_statistics.py planes OUT.npy
         return planes(sys.argv[2])
-    if mode == "shogi":   # python3 scripts/ig_statistics.py shogi GAMES.sgf OUT.npy MODEL.pt [--positions N] [--steps K] [--samples S]
+    if mode == "shogi":   # python3 scripts/attention/ig_statistics.py shogi GAMES.sgf OUT.npy MODEL.pt [--positions N] [--steps K] [--samples S]
         a = sys.argv[2:]
 
         def get(k, d):

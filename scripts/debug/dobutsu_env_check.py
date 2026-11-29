@@ -9,7 +9,7 @@
   repetition  the third occurrence of a position is a draw, and the second one shows in plane 11
   features    dobutsu_all_agreement.features() equals getFeatures() on the complete analysis'
               records in both orientations
-  records     the legal moves written in RECORDS_DIR (scripts/dobutsu_all.cc) equal the
+  records     the legal moves written in RECORDS_DIR (scripts/attention/dobutsu_all.cc) equal the
               environment's, in both orientations
   best line   Tanaka's checkState agrees with the environment along the complete analysis'
               best line (dobutsu_viewer.self_check and validity_moves)
@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "attention"))
 
 LETTERS = "GECHL"
 failures = []
@@ -117,7 +117,7 @@ def check_repetition():
 
 
 def check_features():
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "attention"))
     import torch
     import dobutsu_all_agreement as A
     bad = n = 0
@@ -138,7 +138,7 @@ def check_features():
 
 
 def record_of(env, A):
-    """One record of scripts/dobutsu_all.cc for this position (board, hands, turn only)."""
+    """One record of scripts/attention/dobutsu_all.cc for this position (board, hands, turn only)."""
     code = {"c": 1, "e": 2, "g": 3, "h": 4, "l": 5}
     text = env.to_string().splitlines()
     r = np.zeros(1, dtype=A.RECORD)
@@ -156,7 +156,7 @@ def record_of(env, A):
 
 
 def sfen_of_record(r):
-    """SFEN of one record of scripts/dobutsu_all.cc (Tanaka's codes 1 chick 2 elephant 3 giraffe 4 hen 5 lion)."""
+    """SFEN of one record of scripts/attention/dobutsu_all.cc (Tanaka's codes 1 chick 2 elephant 3 giraffe 4 hen 5 lion)."""
     code = {1: "C", 2: "E", 3: "G", 4: "H", 5: "L"}
     rows = []
     for row in range(4):
@@ -168,7 +168,7 @@ def sfen_of_record(r):
 
 def check_records(root):
     """The records' legal moves (bits over action ids) equal the environment's on random records."""
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "attention"))
     import dobutsu_all_agreement as A
     from attention_presets import PART, TOTAL
     rng = np.random.default_rng(5)
