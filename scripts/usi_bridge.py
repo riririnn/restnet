@@ -24,11 +24,14 @@ Usage (inside the container, from /workspace):
 
 import argparse
 import os
+import queue
 import re
 import shlex
 import socket
+import statistics
 import subprocess
 import sys
+import threading
 import time
 
 COLUMNS = ["GAME", "RES_B", "RES_W", "RES_R", "ALT", "DUP", "LEN", "TIME_B", "TIME_W", "CPU_B", "CPU_W", "ERR", "ERR_MSG"]
@@ -41,10 +44,36 @@ class Console:
         self.command = command
         self.name = "console"
         self.verbose = verbose
+        self.quiet = False   # True once a search printed nothing (program_quiet=true)
+        self.searches = queue.Queue()
         self.proc = subprocess.Popen(shlex.split(command), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.DEVNULL, text=True, bufsize=1)
+                                     stderr=subprocess.PIPE, text=True, bufsize=1)
         # The console prints its whole config before it reads commands; the reply
         # framing ("=" or "?") is found by scanning, so that output is skipped.
+        threading.Thread(target=self._read_stderr, daemon=True).start()
+
+    def _read_stderr(self):
+        """Read stderr all the time (a full pipe would stop the console). After each search
+        the console writes the root node, whose count is the number of simulations plus the
+        root's own visit (zero_actor.cpp:177, mcts.cpp:66-73), then the time (console.cpp:182)."""
+        count = None
+        for line in self.proc.stderr:
+            root = re.search(r"root node info: .*count = ([\d.]+)", line)
+            if root:
+                count = float(root.group(1))
+            spent = re.search(r"Spent Time = ([\d.]+)", line)
+            if spent:
+                self.searches.put((None if count is None else int(count) - 1, float(spent.group(1))))
+                count = None
+
+    def last_search(self):
+        """(simulations, seconds) of the search that just replied; None, None when the console is quiet."""
+        if not self.quiet:
+            try:
+                return self.searches.get(timeout=10)
+            except queue.Empty:
+                self.quiet = True
+        return None, None
 
     def send(self, cmd):
         """Send one command and return the reply text (without the '=')."""
@@ -195,9 +224,10 @@ def ended(judge):
     return None
 
 
-def play_game(black, white, judge, opening):
+def play_game(black, white, judge, opening, searches):
     """One game from the position after `opening`. Returns (result, reason, moves, seconds):
-    result from Black's side as eval.py reads it (1.000000, -1.000000, 0.000000)."""
+    result from Black's side as eval.py reads it (1.000000, -1.000000, 0.000000). Appends
+    (ply, colour, program, simulations, seconds) of every console move to `searches`."""
     players = {"b": black, "w": white}
     for p in (black, white):
         p.new_game()
@@ -215,6 +245,8 @@ def play_game(black, white, judge, opening):
         start = time.time()
         move = players[color].think(moves, color)
         seconds[color] += time.time() - start
+        if isinstance(players[color], Console) and move != "terminal":
+            searches.append((len(moves), color, players[color].name) + players[color].last_search())
         if move in ("resign", "win"):
             # the other side wins a resignation; the engine wins its own declaration
             black_wins = (move == "win") == (color == "b")
@@ -233,6 +265,7 @@ class Match:
     def __init__(self, args):
         self.args = args
         self.dat = args.sgffile + ".dat"
+        self.search_file = args.sgffile + "-search.tsv"
         self.rows = {}      # game number -> row (list of strings)
         self.records = {}   # game number -> action ids, to find duplicate games
         if os.path.exists(self.dat):
@@ -260,8 +293,9 @@ class Match:
             "#\n", "#" + "\t".join(COLUMNS) + "\n",
         ])
 
-    def add(self, g, result, reason, moves, seconds, record):
-        """Write the row of game g (the .dat is written whole after each game), then its record."""
+    def add(self, g, result, reason, moves, seconds, record, searches):
+        """Write the row of game g (the .dat is written whole after each game), then its
+        searches and its record."""
         ids = self._ids(record)
         dup = next((str(h) for h, r in sorted(self.records.items()) if r == ids), "-")
         alt = g % 2 if self.args.alternate else 0
@@ -273,6 +307,12 @@ class Match:
             for h in sorted(self.rows):
                 f.write("\t".join(self.rows[h]) + "\n")
         os.replace(self.dat + ".tmp", self.dat)
+        new = not os.path.exists(self.search_file)
+        with open(self.search_file, "a") as f:
+            if new:
+                f.write("game\tply\tcolour\tprogram\tsimulations\tseconds\n")
+            for s in searches:
+                f.write("\t".join([str(g)] + ["-" if v is None else str(v) for v in s]) + "\n")
         # fight-eval.sh and self-eval.sh skip a pairing once the last game's record exists,
         # so that record waits until every other game is in the .dat
         with open(self._sgf(g) + (".wait" if g == self.args.games - 1 else ""), "w") as f:
@@ -335,7 +375,8 @@ def main():
             # with -alternate both colours of an opening come one after the other
             name, opening = openings[(g // 2 if args.alternate else g) % len(openings)] if openings else ("startpos", [])
             try:
-                result, reason, moves, seconds = play_game(black, white, p1, opening)
+                searches = []
+                result, reason, moves, seconds = play_game(black, white, p1, opening, searches)
                 # the console writes RE[0] and RR[resign] for a game that is not over by the
                 # rules (base_env.h:222, shogi.h:413), so a resignation gets its result here
                 record = re.sub(r"RE\[[^\]]*\]", f"RE[{result}]", p1.send("game_string"), count=1)
@@ -347,7 +388,7 @@ def main():
                     p.close()
                 programs = None
                 continue
-            match.add(g, result, reason, moves, seconds, record)
+            match.add(g, result, reason, moves, seconds, record, searches)
             print(f"game {g}: RES_B={result} {reason} moves={len(moves)} opening={name} "
                   f"[black program plays {'white' if black is p2 else 'black'}]", flush=True)
         match.release_last()
@@ -366,6 +407,15 @@ def main():
     print(f"\n=== {args.sgffile}: games={total}/{args.games} failed={failed}  black program W-D-L = "
           f"{wins}-{draws}-{total - wins - draws}  score={(wins + draws / 2) / max(total, 1):.3f}  "
           f"time {(time.time() - t0) / 60:.1f} min ===", flush=True)
+    if os.path.exists(match.search_file):
+        sims = {}
+        for row in list(open(match.search_file))[1:]:
+            _, _, _, program, n, _ = row.rstrip("\n").split("\t")
+            if n != "-":
+                sims.setdefault(program, []).append(int(n))
+        for program, n in sorted(sims.items()):
+            print(f"simulations per move, {program} program: mean {statistics.mean(n):.0f}, "
+                  f"SD {statistics.pstdev(n):.0f}, min {min(n)}, max {max(n)} ({len(n)} moves)", flush=True)
     sys.exit(1 if failed else 0)
 
 
