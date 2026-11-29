@@ -3,9 +3,8 @@
 Play a restnet shogi model against an external USI engine (YaneuraOu, Elmo, ...).
 
 The two programs use different protocols -- restnet uses MiniZero's GTP-like
-console (moves are integer action ids), the external engine uses USI (moves are
-strings like '7g7f') -- so this module keeps the game in USI move notation and
-converts at the restnet boundary via scripts/shogi_coords.py.
+console, the external engine uses USI -- but both write the moves as USI strings
+like '7g7f', so the moves are passed on as they are.
 
 Time control follows the AlphaZero paper's rating setup: both sides get the same
 thinking time per move (the paper used 1 second per move for the training-time
@@ -22,13 +21,9 @@ Usage (inside the container, from /workspace):
 
 import argparse
 import os
-import re
 import subprocess
 import sys
 import time
-
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from shogi_coords import action_id_to_usi, usi_to_action_id  # noqa: E402
 
 
 class Engine:
@@ -78,12 +73,6 @@ class Engine:
         if status == "fail":
             raise RuntimeError(f"engine replied error to {cmd!r}: {reply}")
         return reply
-
-    def last_action_id(self) -> int | None:
-        """Parse the most recent move's action ID from game_string."""
-        record = self.send("game_string")
-        ids = re.findall(r";[BW]\[(\d+)\]", record)
-        return int(ids[-1]) if ids else None
 
     def close(self):
         try:
@@ -184,15 +173,11 @@ class RestnetPlayer:
             return "resign"
         if reply.upper() == "PASS":
             return "terminal"
-        action_id = self.engine.last_action_id()
-        if action_id is None:
-            raise RuntimeError("no move found in game_string after genmove")
-        return action_id_to_usi(action_id, is_black)
+        return reply   # the console writes shogi moves in USI (ShogiAction::toConsoleString)
 
     def apply_move(self, usi_move, is_black):
-        """Play the opponent's move on this engine's board."""
-        action_id = usi_to_action_id(usi_move, is_black)
-        self.engine.send(f"play {'b' if is_black else 'w'} {action_id}")
+        """Play the opponent's move on this engine's board (play takes USI)."""
+        self.engine.send(f"play {'b' if is_black else 'w'} {usi_move}")
 
     def final_score(self):
         return float(self.engine.send("final_score") or 0.0)
