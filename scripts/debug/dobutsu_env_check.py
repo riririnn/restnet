@@ -1,7 +1,7 @@
 """Checks of the dobutsu environment after it was rebuilt to turn the board to the side to move
 (minizero/environment/dobutsu/README.md). Run inside the container:
 
-  PYTHONPATH=build/dobutsu python3 scripts/dobutsu_env_check.py [RECORDS_DIR]
+  PYTHONPATH=build/dobutsu python3 scripts/debug/dobutsu_env_check.py [RECORDS_DIR]
 
   rotation    a white-to-move position and the same position with the colours swapped, black
               to move, give the same input but for the turn plane, and the same action ids
@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 LETTERS = "GECHL"
 failures = []
@@ -117,7 +117,7 @@ def check_repetition():
 
 
 def check_features():
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     import torch
     import dobutsu_all_agreement as A
     bad = n = 0
@@ -168,7 +168,7 @@ def sfen_of_record(r):
 
 def check_records(root):
     """The records' legal moves (bits over action ids) equal the environment's on random records."""
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     import dobutsu_all_agreement as A
     from attention_presets import PART, TOTAL
     rng = np.random.default_rng(5)

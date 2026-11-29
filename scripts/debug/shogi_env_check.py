@@ -2,7 +2,7 @@
 rules) and against real floodgate games. Run inside the container, with python-shogi installed:
 
   pip install python-shogi
-  PYTHONPATH=build/shogi python3 scripts/shogi_env_check.py [FLOODGATE_CSA_DIR|LIST.txt [GAMES [DATASET.sgf]...]]
+  PYTHONPATH=build/shogi python3 scripts/debug/shogi_env_check.py [FLOODGATE_CSA_DIR|LIST.txt [GAMES [DATASET.sgf]...]]
 
   resign      getEvalScore(true), the RE of a resigned self-play game, is the loss of the side to move
   rules       random games: our legal moves equal python-shogi's, less the non-promotions our
@@ -27,7 +27,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 B, W = env_py.Player.player_1, env_py.Player.player_2
 failures = []
