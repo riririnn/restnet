@@ -21,7 +21,7 @@
 # is plenty to draw a curve. Set KEEP_EVERY=1 to keep everything.
 #
 # Usage:
-#   ./scripts/train_archs.sh GAME [ITERATIONS] [ARCH]...
+#   ./scripts/train/train_archs.sh GAME [ITERATIONS] [ARCH]...
 #
 #   GAME        dobutsu or minishogi; configs come from configs/GAME/
 #   ITERATIONS  iterations per architecture (default 500, the paper's count)
@@ -36,9 +36,9 @@
 #               RUN_ARGS="-b 512 -c 8 -conf_str zero_num_threads=16:zero_num_parallel_games=1024:learner_num_thread=16"
 #
 # List mode, for the sweep of block orders and head counts (inside the container):
-#   ./scripts/train_archs.sh GAME ITERATIONS --list models/GAME/SET/list1.txt
+#   ./scripts/train/train_archs.sh GAME ITERATIONS --list models/GAME/SET/list1.txt
 #
-#   Each line of the list is "RUN CONFIG WORKERS" (scripts/gen_arch_configs.sh --sweep
+#   Each line of the list is "RUN CONFIG WORKERS" (scripts/train/gen_arch_configs.sh --sweep
 #   writes the lists). The runs go in order to models/GAME/SET/RUN, trained from
 #   models/GAME/SET/configs/CONFIG.cfg with WORKERS self-play workers. One row per
 #   attempt goes to models/GAME/SET/runs.tsv (ok, failed or stopped); the hours of a
@@ -174,7 +174,7 @@ run_list() {
     PORT=${PORT:-9998} B=${B:-512} C=${C:-8} STALL_MIN=${STALL_MIN:-0} MIN_FREE_GB=${MIN_FREE_GB:-20} KEEP_LAST=${KEEP_LAST:-5}
     local tsv=$dir/runs.tsv logdir=$dir/logs failed_in_row=0 n_ok=0 n_failed=0 halted="" v
     local paths=(restnet minizero tools/quick-run.sh scripts/zero-server.sh scripts/zero-worker.sh scripts/build.sh
-                 scripts/train_archs.sh scripts/gen_arch_configs.sh CMakeLists.txt)
+                 scripts/train/train_archs.sh scripts/train/gen_arch_configs.sh CMakeLists.txt)
     local pattern="zero-worker.sh $GAME|zero-server.sh $GAME|restnet_$GAME .*-mode (sp|zero_server)|train.py $GAME"
 
     for v in ITER PORT B C STALL_MIN MIN_FREE_GB KEEP_LAST KEEP_EVERY; do
@@ -359,7 +359,7 @@ for arch in "${ARCHS[@]}"; do
     dir=models/${OUT}/${arch}
 
     if [[ ! -f $cfg ]]; then
-        echo "!!!!! ${arch}: no ${cfg}; run scripts/gen_arch_configs.sh ${GAME}" >&2
+        echo "!!!!! ${arch}: no ${cfg}; run scripts/train/gen_arch_configs.sh ${GAME}" >&2
         FAILED+=("${arch} (no config)")
         continue
     fi

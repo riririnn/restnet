@@ -13,8 +13,8 @@
 # appear in Table 1. nn_blocks_type inside each file always spells it out.
 #
 # Usage:
-#   ./scripts/gen_arch_configs.sh GAME [OUTPUT_DIR]
-#   ./scripts/gen_arch_configs.sh GAME --sweep DIR ITERATIONS
+#   ./scripts/train/gen_arch_configs.sh GAME [OUTPUT_DIR]
+#   ./scripts/train/gen_arch_configs.sh GAME --sweep DIR ITERATIONS
 #
 #   GAME        dobutsu or minishogi
 #   --sweep     all 64 block orders x 4, 8, 16 heads into DIR/configs, and the
@@ -55,7 +55,7 @@ fi
 # Sweep mode: every order of 6 R/T blocks x 4, 8 and 16 heads (RRRRRR once:
 # it has no T block), with the learning rate halved at 70% and 90% of the
 # total steps as in the ResTNet paper. Also writes the run lists for
-# scripts/train_archs.sh --list; each line is "RUN CONFIG WORKERS".
+# scripts/train/train_archs.sh --list; each line is "RUN CONFIG WORKERS".
 if [[ $OUT == --sweep ]]; then
     SET=${3:?usage: $0 GAME --sweep DIR ITERATIONS}
     ITER=${4:?usage: $0 GAME --sweep DIR ITERATIONS}
@@ -89,8 +89,8 @@ if [[ $OUT == --sweep ]]; then
                       -e "/^nn_blocks_type=/a nn_num_heads=${h} # attention heads in each T block" \
                       -e "s|^learner_lr_decay_steps=.*|learner_lr_decay_steps=${decay} # 70% and 90% of ${total} steps, as in the ResTNet paper|" \
                       -e "s|^zero_end_iteration=.*|zero_end_iteration=${ITER} # ${ITER} iterations x ${steps} steps|" \
-                      -e "s|^zero_num_parallel_games=.*|zero_num_parallel_games=512 # not used: the self-play workers get -b from scripts/train_archs.sh (runs.tsv column b)|" \
-                      -e "s|^zero_num_threads=.*|zero_num_threads=8 # not used: the self-play workers get -c from scripts/train_archs.sh (runs.tsv column c)|" \
+                      -e "s|^zero_num_parallel_games=.*|zero_num_parallel_games=512 # not used: the self-play workers get -b from scripts/train/train_archs.sh (runs.tsv column b)|" \
+                      -e "s|^zero_num_threads=.*|zero_num_threads=8 # not used: the self-play workers get -c from scripts/train/train_archs.sh (runs.tsv column c)|" \
                       -e "/^# Paper settings reproduced here/,/^# The paper says nothing about seeds/c\\# ${ITER} iterations x ${steps} steps = ${total} training steps; learning rate 0.02, halved at steps ${decay}." \
                 > "$f"
             # each key exactly once, with the intended value

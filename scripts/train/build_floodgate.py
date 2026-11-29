@@ -1,6 +1,6 @@
 """floodgate (wdoor) CSA games -> minizero records for supervised pretraining.
 
-  python3 scripts/bootstrap/build_floodgate.py RAW_DIR OUT_DIR [--min-rating 2500] [--years 2019 2020]
+  python3 scripts/train/build_floodgate.py RAW_DIR OUT_DIR [--min-rating 2500] [--years 2019 2020]
                                                [--test-games 3000] [--min-moves 20] [--jobs 8] [--limit N]
 
 RAW_DIR holds one folder per year of CSA files (data/floodgate/raw). A game is kept when both
