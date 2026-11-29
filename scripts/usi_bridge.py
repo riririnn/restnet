@@ -22,13 +22,76 @@ Usage (inside the container, from /workspace):
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from shogi_coords import action_id_to_usi, usi_to_action_id  # noqa: E402
-import shogi_eval  # noqa: E402
+
+
+class Engine:
+    """A MiniZero console, driven by its GTP-like commands."""
+
+    def __init__(self, executable: str, conf: str, model: str, conf_str: str = ""):
+        cs = f"nn_file_name={model}"
+        if conf_str:
+            cs = f"{conf_str}:{cs}"
+        self.model = model
+        self.proc = subprocess.Popen(
+            [executable, "-conf_file", conf, "-conf_str", cs],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            bufsize=1,
+        )
+        # Console prints the full config on startup before entering GTP mode;
+        # the first command's framed reply ("= ...") is still parsed correctly
+        # because we scan for the "=" / "?" prefix.
+
+    def send(self, cmd: str) -> str:
+        """Send one GTP command, return the reply text (without '=' prefix)."""
+        self.proc.stdin.write(cmd + "\n")
+        self.proc.stdin.flush()
+        lines = []
+        status = None
+        while True:
+            line = self.proc.stdout.readline()
+            if line == "":
+                raise RuntimeError(f"engine exited on command: {cmd}")
+            line = line.rstrip("\n")
+            if status is None:
+                if line.startswith("="):
+                    status = "ok"
+                    lines.append(line[1:].strip())
+                elif line.startswith("?"):
+                    status = "fail"
+                    lines.append(line[1:].strip())
+                # else: startup banner / config dump — skip
+            else:
+                if line == "":
+                    break
+                lines.append(line)
+        reply = "\n".join(lines).strip()
+        if status == "fail":
+            raise RuntimeError(f"engine replied error to {cmd!r}: {reply}")
+        return reply
+
+    def last_action_id(self) -> int | None:
+        """Parse the most recent move's action ID from game_string."""
+        record = self.send("game_string")
+        ids = re.findall(r";[BW]\[(\d+)\]", record)
+        return int(ids[-1]) if ids else None
+
+    def close(self):
+        try:
+            self.proc.stdin.write("quit\n")
+            self.proc.stdin.flush()
+        except Exception:
+            pass
+        self.proc.terminate()
 
 
 class UsiEngine:
@@ -106,7 +169,7 @@ class RestnetPlayer:
 
     def __init__(self, executable, conf, model, conf_str="", name=None):
         self.name = name or os.path.basename(model)
-        self.engine = shogi_eval.Engine(executable, conf, model, conf_str)
+        self.engine = Engine(executable, conf, model, conf_str)
 
     def new_game(self):
         self.engine.send("clear_board")
@@ -377,7 +440,6 @@ def main():
         f"\n=== {restnet.name} vs {usi.name} ({args.time_per_move}s/move) ===\n"
         f"games={total}  W-D-L = {wins}-{draws}-{losses}"
         f"  score={score}/{total} ({100*score/max(total,1):.1f}%)\n"
-        f"Elo diff = {shogi_eval.elo_diff(score, total):+.0f}\n"
         f"total time: {(time.time()-t0)/60:.1f} min\n"
     )
     print(summary, flush=True)
