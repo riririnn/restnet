@@ -19,7 +19,7 @@ write the moves as USI strings ('7g7f'), so the moves are passed on as they are.
 
 Usage (inside the container, from /workspace):
     python3 scripts/usi_bridge.py -black "CMD" -white "CMD" -games N -sgffile PREFIX \\
-        [-alternate] [-openings FILE] [-white-usi] [-usi-option NAME=VALUE]... [-usi-byoyomi MS] [-verbose]
+        [-alternate] [-threads N] [-openings FILE] [-white-usi] [-usi-option NAME=VALUE]... [-usi-byoyomi MS] [-verbose]
 """
 
 import argparse
@@ -344,6 +344,7 @@ def main():
     ap.add_argument("-auto", action="store_true", help="accepted as for gogui-twogtp")
     ap.add_argument("-size", help="accepted as for gogui-twogtp; the board is 9x9")
     ap.add_argument("-komi", help="accepted as for gogui-twogtp; shogi has no komi")
+    ap.add_argument("-threads", type=int, default=1, help="games played at the same time, each with its own programs")
     ap.add_argument("-openings", default="", help="starting positions (scripts/make_openings.py), each played "
                     "twice with -alternate, cycling through the opening names and starting again after the last")
     ap.add_argument("-white-usi", action="store_true", help="the -white program is a USI engine")
@@ -361,20 +362,30 @@ def main():
         sys.exit(f"{lock} exists: another referee writes these files, or one stopped before it removed it")
     openings = read_openings(args.openings) if args.openings else []
     match = Match(args)
-    failed = 0
+    todo = [g for g in range(args.games) if g not in match.rows]
+    shared = threading.Lock()   # todo, match, failed and the output
+    failed = []
+    running = []                # the programs of every worker, closed at the end
     t0 = time.time()
-    programs = None
-    try:
-        for g in range(args.games):
-            if g in match.rows:
-                continue
-            if programs is None:
-                programs = start(args)
-            p1, p2 = programs
-            black, white = (p2, p1) if args.alternate and g % 2 else (p1, p2)
-            # with -alternate both colours of an opening come one after the other
-            name, opening = openings[(g // 2 if args.alternate else g) % len(openings)] if openings else ("startpos", [])
+
+    def worker():
+        """Play games until none is left, each worker with its own two programs (gogui-twogtp
+        -threads); the game number alone decides colours and opening, not the worker."""
+        programs = None
+        while True:
+            with shared:
+                if not todo:
+                    return
+                g = todo.pop(0)
             try:
+                if programs is None:
+                    programs = start(args)
+                    with shared:
+                        running.append(programs)
+                p1, p2 = programs
+                black, white = (p2, p1) if args.alternate and g % 2 else (p1, p2)
+                # with -alternate both colours of an opening come one after the other
+                name, opening = openings[(g // 2 if args.alternate else g) % len(openings)] if openings else ("startpos", [])
                 searches = []
                 result, reason, moves, seconds = play_game(black, white, p1, opening, searches)
                 # the console writes RE[0] and RR[resign] for a game that is not over by the
@@ -382,18 +393,29 @@ def main():
                 record = re.sub(r"RE\[[^\]]*\]", f"RE[{result}]", p1.send("game_string"), count=1)
                 record = re.sub(r"RR\[[^\]]*\]", f"RR[{reason}]", record, count=1)
             except Exception as e:
-                print(f"game {g}: failed: {e}", flush=True)
-                failed += 1
-                for p in programs:
+                with shared:
+                    print(f"game {g}: failed: {e}", flush=True)
+                    failed.append(g)
+                    if programs in running:
+                        running.remove(programs)
+                for p in programs or ():
                     p.close()
                 programs = None
                 continue
-            match.add(g, result, reason, moves, seconds, record, searches)
-            print(f"game {g}: RES_B={result} {reason} moves={len(moves)} opening={name} "
-                  f"[black program plays {'white' if black is p2 else 'black'}]", flush=True)
+            with shared:
+                match.add(g, result, reason, moves, seconds, record, searches)
+                print(f"game {g}: RES_B={result} {reason} moves={len(moves)} opening={name} "
+                      f"[black program plays {'white' if black is p2 else 'black'}]", flush=True)
+
+    try:
+        workers = [threading.Thread(target=worker, daemon=True) for _ in range(max(1, min(args.threads, len(todo))))]
+        for w in workers:
+            w.start()
+        for w in workers:
+            w.join()
         match.release_last()
     finally:
-        if programs:
+        for programs in running:
             for p in programs:
                 p.close()
         os.remove(lock)
@@ -404,7 +426,7 @@ def main():
         wins += row[1] == ("1.000000" if p1_black else "-1.000000")
         draws += row[1] == "0.000000"
     total = len(match.rows)
-    print(f"\n=== {args.sgffile}: games={total}/{args.games} failed={failed}  black program W-D-L = "
+    print(f"\n=== {args.sgffile}: games={total}/{args.games} failed={len(failed)}  black program W-D-L = "
           f"{wins}-{draws}-{total - wins - draws}  score={(wins + draws / 2) / max(total, 1):.3f}  "
           f"time {(time.time() - t0) / 60:.1f} min ===", flush=True)
     if os.path.exists(match.search_file):
