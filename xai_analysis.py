@@ -6,21 +6,11 @@ Three complementary methods:
   2. Attention Rollout     — how attention propagates through Transformer layers
   3. Perturbation/Occlusion — mask each square and measure the output change
 
-Usage:
-    python xai_analysis.py --model path/to/weight.pt --target value
-    python xai_analysis.py --model path/to/weight.pt --target policy
-    python xai_analysis.py --model path/to/weight.pt --target both
-    python xai_analysis.py --model path/to/weight.pt --target perturbation
-    python xai_analysis.py --model path/to/weight.pt --target all
-
-Load a real board position from an SGF file:
-    python xai_analysis.py --model path/to/weight.pt --target all \\
-        --sgf path/to/game.sgf --conf path/to/config.cfg --game-type shogi_9x9
+A library: xai_app.py and the scripts in scripts/ import it.
 """
 
 import sys
 import os
-import argparse
 
 import torch
 import numpy as np
@@ -30,13 +20,6 @@ import matplotlib.patches as mpatches
 # ──────────────────────────────────────────────────────────────────────────────
 # Model loading
 # ──────────────────────────────────────────────────────────────────────────────
-
-def load_torchscript_model(model_path: str, device: str = "cpu"):
-    """Load .pt TorchScript model. Good for Integrated Gradients."""
-    model = torch.jit.load(model_path, map_location=device)
-    model.eval()
-    return model
-
 
 def load_python_model(model_path: str, device: str = "cpu"):
     """
@@ -1564,144 +1547,3 @@ def load_board_from_sgf(
         "turn"       : turn_key,
     }
     return features.view(1, C, H, W).to(device), info
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Main
-# ──────────────────────────────────────────────────────────────────────────────
-
-def main():
-    parser = argparse.ArgumentParser(description="XAI analysis for ResTNet Shogi")
-    parser.add_argument("--model",  required=True, help="Path to weight_iter_N.pt")
-    parser.add_argument("--target", default="both",
-                        choices=["value", "policy", "both", "rollout", "perturbation", "all"],
-                        help="What to explain")
-    parser.add_argument("--steps",  type=int, default=50,
-                        help="IG Riemann-sum steps (50 = fast, 300 = paper quality)")
-    parser.add_argument("--source-square", default=None,
-                        help="Row,col for rollout source, e.g. '4,4' for centre")
-    parser.add_argument("--sgf",  default=None,
-                        help="Path to .sgf file to load a real board position")
-    parser.add_argument("--conf", default=None,
-                        help="Path to .cfg config file (required with --sgf)")
-    parser.add_argument("--game-type", default="shogi",
-                        help="Build target name, e.g. 'shogi' (used with --sgf)")
-    parser.add_argument("--game-idx", type=int, default=0,
-                        help="Which game in the SGF file (0-based, default 0)")
-    parser.add_argument("--move-idx", type=int, default=-1,
-                        help="Which position to analyse (-1=final, 0=initial, N=after N moves)")
-    parser.add_argument("--no-show", action="store_true",
-                        help="Save figures without calling plt.show()")
-    parser.add_argument("--out-dir", default=".",
-                        help="Directory for saved figures")
-    args = parser.parse_args()
-
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    print(f"Using device: {device}")
-    os.makedirs(args.out_dir, exist_ok=True)
-
-    # ── board state ──────────────────────────────────────────────────────────
-    # A real position is required: XAI on a random board is meaningless.
-    board_info = None
-    if args.sgf is None:
-        parser.error("--sgf is required (analysis needs a real board position)")
-    if args.conf is None:
-        parser.error("--conf is required when --sgf is specified")
-    print(f"Loading board from SGF: {args.sgf}")
-    board_state, board_info = load_board_from_sgf(
-        args.sgf, args.conf, args.game_type,
-        game_idx=args.game_idx, move_idx=args.move_idx, device=device
-    )
-    print(f"Board state shape: {tuple(board_state.shape)}")
-    print(f"Position: {_board_subtitle(board_info)}")
-
-    # ── Integrated Gradients ─────────────────────────────────────────────────
-    run_ig = args.target in ("value", "policy", "both", "all")
-    if run_ig:
-        ts_model = load_torchscript_model(args.model, device=device)
-
-        ig_targets = []
-        if args.target in ("value", "both", "all"):
-            ig_targets.append("value")
-        if args.target in ("policy", "both", "all"):
-            ig_targets.append("policy")
-
-        for tgt in ig_targets:
-            attr, action = integrated_gradients(
-                ts_model, board_state, target=tgt,
-                steps=args.steps, device=device,
-            )
-            _bs = board_state if args.sgf else None
-            if tgt == "value":
-                print(f"[IG-value]  range [{attr.min():.4f}, {attr.max():.4f}]")
-                visualize_ig(
-                    attr, title="IG — Value attribution",
-                    board_state=_bs, board_info=board_info,
-                    save_path=os.path.join(args.out_dir, "ig_value.png"),
-                )
-            else:
-                print(f"[IG-policy] top action={action}, range [{attr.min():.4f}, {attr.max():.4f}]")
-                visualize_ig(
-                    attr, title=f"IG — Policy attribution (action {action})",
-                    board_state=_bs, board_info=board_info,
-                    save_path=os.path.join(args.out_dir, "ig_policy.png"),
-                )
-
-    # ── Perturbation / Occlusion ─────────────────────────────────────────────
-    if args.target in ("perturbation", "all"):
-        if not run_ig:
-            ts_model = load_torchscript_model(args.model, device=device)
-
-        _bs = board_state if args.sgf else None
-        for tgt in ("value", "policy"):
-            attr, action = occlusion(
-                ts_model, board_state, target=tgt, device=device,
-            )
-            if tgt == "value":
-                print(f"[Perturbation-value]  range [{attr.min():.4f}, {attr.max():.4f}]")
-                visualize_perturbation(
-                    attr, title="Perturbation — Value attribution",
-                    board_state=_bs, board_info=board_info,
-                    save_path=os.path.join(args.out_dir, "perturb_value.png"),
-                )
-            else:
-                print(f"[Perturbation-policy] top action={action}, range [{attr.min():.4f}, {attr.max():.4f}]")
-                visualize_perturbation(
-                    attr, title=f"Perturbation — Policy attribution (action {action})",
-                    board_state=_bs, board_info=board_info,
-                    save_path=os.path.join(args.out_dir, "perturb_policy.png"),
-                )
-
-    # ── Attention Rollout ────────────────────────────────────────────────────
-    if args.target in ("rollout", "both", "all"):
-        py_model = load_python_model(args.model, device=device)
-        rollout_data = attention_rollout(py_model, board_state, device=device)
-
-        _bs_overlay = board_state if args.sgf else None
-        visualize_rollout(
-            rollout_data["rollout"],
-            board_state=_bs_overlay, board_info=board_info,
-            save_path=os.path.join(args.out_dir, "rollout_avg.png"),
-        )
-
-        if args.source_square:
-            r, c = map(int, args.source_square.split(","))
-            visualize_rollout(
-                rollout_data["rollout"],
-                source_square=(r, c),
-                board_state=_bs_overlay, board_info=board_info,
-                save_path=os.path.join(args.out_dir, f"rollout_r{r}c{c}.png"),
-            )
-            visualize_per_head(
-                rollout_data["raw_heads"],
-                source_square=(r, c),
-                board_state=_bs_overlay, board_info=board_info,
-                save_path=os.path.join(args.out_dir, f"per_head_r{r}c{c}.png"),
-            )
-
-    if not args.no_show:
-        plt.show()
-
-
-if __name__ == "__main__":
-    main()
