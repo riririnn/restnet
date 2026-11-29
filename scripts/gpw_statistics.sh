@@ -1,7 +1,7 @@
 #!/bin/bash
 # Every statistic behind the GPW 2026 poster (gpw_paper/poster_parts.md).
 # Inside the container, from /workspace:  scripts/gpw_statistics.sh [STEP ...]   (no STEP: all)
-# Dobutsu runs on the CPU (about 3 minutes per model and draw); the 9x9 part of peaked, shogi, sl_check and ig use the GPU.
+# Dobutsu runs on the CPU (about 3 minutes per model and draw); the 9x9 part of peaked, shogi and ig use the GPU.
 # Tables are written as CSV next to their inputs; nothing outside data/ and models/ is written.
 set -e -o pipefail
 cd "$(dirname "$0")/.."
@@ -91,13 +91,6 @@ step_shogi_more() {   # 9x9: untrained weights and the reverse direction for the
     python3 $R shogi $FLOODGATE_TEST data/floodgate/peaked_rl.csv $RL9 --sample 0.1 --seed 1 --peaked
 }
 
-step_sl_check() {   # are the SL models good enough to start self-play from (the matches: scripts/usi_bridge.py, see the note)
-    O=models/9x9_shogi/sl_check
-    python3 scripts/sl_model_check.py curves models/9x9_shogi/fg_10T_pretrain.log models/9x9_shogi/fg_R3RRT_pretrain.log models/9x9_shogi/fg_10R_pretrain.log | tee $O/curves.txt
-    python3 scripts/sl_model_check.py test $FLOODGATE_TEST $SL9 models/9x9_shogi/fg_10R_weight_iter_150000.pt \
-        models/9x9_shogi/eval/R3RRT/model/weight_iter_100000.pt models/9x9_shogi/eval/10R/model/weight_iter_100000.pt --sample 0.1 --seed 1 | tee $O/test_positions.txt
-}
-
 step_ig() {   # IG against other attributions on the paper's models (GPU); summaries next to the saved results
     for a in 6T RRTRRT 6R; do
         n=$([ $a = 6T ] && echo 1000 || echo 500)
@@ -185,7 +178,7 @@ step_v2_lion() {   # the paper's figure 5 for v2 (from the lion, 6T block 5 head
     PYTHONPATH=build/dobutsu python3 -c "import sys; sys.path.insert(0, 'scripts'); import dobutsu_viewer as V; print(V.head_statistics()[1]); print(V.lion_controls())" | tee $D2/lion_controls_v2.txt
 }
 
-steps=${@:-records teacher controls other_run training ablation splits peaked shogi examples hand sl_check ig v2_teacher v2_controls v2_training v2_ablation v2_splits v2_peaked v2_hand v2_ig v2_presets v2_lion}
+steps=${@:-records teacher controls other_run training ablation splits peaked shogi examples hand ig v2_teacher v2_controls v2_training v2_ablation v2_splits v2_peaked v2_hand v2_ig v2_presets v2_lion}
 for s in $steps; do
     echo "===== $s ====="
     step_$s
