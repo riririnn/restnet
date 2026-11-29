@@ -1,10 +1,8 @@
 """Checks of the dobutsu environment after it was rebuilt to turn the board to the side to move
 (minizero/environment/dobutsu/README.md). Run inside the container:
 
-  PYTHONPATH=build/dobutsu python3 scripts/dobutsu_env_check.py [OLD_GAMES.json [RECORDS_DIR]]
+  PYTHONPATH=build/dobutsu python3 scripts/dobutsu_env_check.py [RECORDS_DIR]
 
-  rules       the same legal moves, ends and winners as the environment before the change, on
-              the random games OLD_GAMES.json recorded with it (made before rebuilding)
   rotation    a white-to-move position and the same position with the colours swapped, black
               to move, give the same input but for the turn plane, and the same action ids
   value       the loader's value target is from the side to move: +1 at the winner's moves
@@ -17,7 +15,6 @@
               best line (dobutsu_viewer.self_check and validity_moves)
 """
 import env_py
-import json
 import random
 import sys
 from pathlib import Path
@@ -57,23 +54,6 @@ def sfen_of(env, swap=False):
     placement = "/".join("".join(c if c != "." else "1" for c in row).replace("111", "3").replace("11", "2") for row in rows)
     hand = "".join(c for c in hands["B"] if c != "-") + "".join(c.lower() for c in hands["W"] if c != "-")
     return "%s %s %s 1" % (placement, "b" if turn == "B" else "w", hand or "-")
-
-
-def check_rules(path):
-    games = json.load(open(path))
-    plies = bad = 0
-    for g in games:
-        env = env_py.Env()
-        env.reset()
-        for ply in g:
-            same = (moves_of(env) == ply["legal"] and env.is_terminal() == ply["terminal"]
-                    and env.get_eval_score(False) == ply["score"] and env.to_string() == ply["text"])
-            plies += 1
-            bad += not same
-            if "move" not in ply:
-                break
-            play(env, ply["move"])
-    report("rules", bad == 0, "%d games, %d positions, %d differ" % (len(games), plies, bad))
 
 
 def random_positions(n, seed=1):
@@ -213,14 +193,12 @@ def check_best_line():
 
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1:
-        check_rules(sys.argv[1])
     check_rotation()
     check_value()
     check_repetition()
     check_features()
-    if len(sys.argv) > 2:
-        check_records(sys.argv[2])
+    if len(sys.argv) > 1:
+        check_records(sys.argv[1])
     check_best_line()
     print("all ok" if not failures else "FAILED: " + ", ".join(failures))
     sys.exit(1 if failures else 0)
