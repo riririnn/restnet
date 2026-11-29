@@ -27,6 +27,7 @@ import os
 import queue
 import re
 import shlex
+import signal
 import socket
 import statistics
 import subprocess
@@ -407,19 +408,36 @@ def main():
                 print(f"game {g}: RES_B={result} {reason} moves={len(moves)} opening={name} "
                       f"[black program plays {'white' if black is p2 else 'black'}]", flush=True)
 
+    # quick-run's cleanup sends SIGTERM inside the container (quick-run.sh:313-326): stop like
+    # Ctrl-C, so that the lock goes and the summary is written. A docker kill from the host
+    # (quick-run.sh:296-305) cannot be caught; its lock has to be removed by hand.
+    def stop(signum, frame):
+        raise SystemExit(128 + signum)
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
     try:
         workers = [threading.Thread(target=worker, daemon=True) for _ in range(max(1, min(args.threads, len(todo))))]
         for w in workers:
             w.start()
         for w in workers:
-            w.join()
+            while w.is_alive():
+                w.join(0.5)   # a short wait, so that a signal is handled at once
         match.release_last()
     finally:
-        for programs in running:
+        with shared:
+            todo.clear()   # no worker starts another game
+        for programs in list(running):
             for p in programs:
-                p.close()
+                try:
+                    p.close()   # quick-run may have stopped the programs already
+                except Exception:
+                    pass
         os.remove(lock)
+        summary(args, match, failed, t0)
+    sys.exit(1 if failed else 0)
 
+
+def summary(args, match, failed, t0):
     wins = draws = 0
     for g, row in match.rows.items():
         p1_black = row[4] == "0"
@@ -438,7 +456,6 @@ def main():
         for program, n in sorted(sims.items()):
             print(f"simulations per move, {program} program: mean {statistics.mean(n):.0f}, "
                   f"SD {statistics.pstdev(n):.0f}, min {min(n)}, max {max(n)} ({len(n)} moves)", flush=True)
-    sys.exit(1 if failed else 0)
 
 
 if __name__ == "__main__":
