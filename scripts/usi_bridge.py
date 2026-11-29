@@ -80,10 +80,11 @@ class Console:
         self.send(f"play {color} {move}")
 
     def think(self, moves, color):
-        """The console's move for `color`: a USI move, 'resign', or 'terminal' (genmove
-        replies PASS when the position is already over). genmove also plays the move
-        on this console's board."""
-        reply = self.send(f"genmove {color}")
+        """The console's move for `color`: a USI move, 'resign', or 'terminal' (PASS: the
+        position is already over). reg_genmove searches like genmove but does not play the
+        move, so a resigning console's board does not get the move it chose (console.cpp:33,
+        181-183); the referee plays every move on both boards."""
+        reply = self.send(f"reg_genmove {color}")
         if reply.lower() == "resign":
             return "resign"
         if reply.upper() == "PASS":
@@ -180,6 +181,20 @@ def read_openings(path):
             for n in names if k < len(by_name[n])]
 
 
+# the ends by the rules (shogi.cpp:191-280); a game that is not over has RR[resign] (shogi.h:413)
+END_REASONS = ("mate", "stalemate", "sennichite", "perpetual_check", "declaration", "cap")
+
+
+def ended(judge):
+    """(reason, RE) when the judge's board is over by the rules, else None. The move cap
+    (env_shogi_max_moves of the console's cfg) is one of these ends."""
+    record = judge.send("game_string")
+    reason = re.search(r"RR\[([^\]]*)\]", record)
+    if reason and reason.group(1) in END_REASONS:
+        return reason.group(1), "%.6f" % float(re.search(r"RE\[([^\]]*)\]", record).group(1))
+    return None
+
+
 def play_game(black, white, judge, opening):
     """One game from the position after `opening`. Returns (result, reason, moves, seconds):
     result from Black's side as eval.py reads it (1.000000, -1.000000, 0.000000)."""
@@ -192,23 +207,24 @@ def play_game(black, white, judge, opening):
             p.play(m, "bw"[i % 2])
         moves.append(m)
     seconds = {"b": 0.0, "w": 0.0}
-    max_moves = 512
-    while len(moves) < max_moves:
+    while True:
+        end = ended(judge)   # before every move, so no program is asked to move after the end
+        if end:
+            return end[1], end[0], moves, seconds
         color = "bw"[len(moves) % 2]
-        other = "w" if color == "b" else "b"
         start = time.time()
         move = players[color].think(moves, color)
         seconds[color] += time.time() - start
-        if move == "resign":
-            return ("-1.000000" if color == "b" else "1.000000"), "resign", moves, seconds
-        if move == "win":
-            return ("1.000000" if color == "b" else "-1.000000"), "declaration", moves, seconds
+        if move in ("resign", "win"):
+            # the other side wins a resignation; the engine wins its own declaration
+            black_wins = (move == "win") == (color == "b")
+            return ("1.000000" if black_wins else "-1.000000"), ("resign" if move == "resign" else "declaration"), \
+                moves, seconds
         if move == "terminal":
-            break
-        players[other].play(move, color)
+            raise RuntimeError(f"the {color} console says the game is over, the judge's board does not")
+        for p in (black, white):
+            p.play(move, color)
         moves.append(move)
-    score = float(judge.send("final_score") or 0.0)
-    return ("1.000000" if score > 0 else "-1.000000" if score < 0 else "0.000000"), "rules", moves, seconds
 
 
 class Match:
@@ -320,7 +336,10 @@ def main():
             name, opening = openings[(g // 2 if args.alternate else g) % len(openings)] if openings else ("startpos", [])
             try:
                 result, reason, moves, seconds = play_game(black, white, p1, opening)
-                record = p1.send("game_string")
+                # the console writes RE[0] and RR[resign] for a game that is not over by the
+                # rules (base_env.h:222, shogi.h:413), so a resignation gets its result here
+                record = re.sub(r"RE\[[^\]]*\]", f"RE[{result}]", p1.send("game_string"), count=1)
+                record = re.sub(r"RR\[[^\]]*\]", f"RR[{reason}]", record, count=1)
             except Exception as e:
                 print(f"game {g}: failed: {e}", flush=True)
                 failed += 1
