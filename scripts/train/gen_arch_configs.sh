@@ -16,7 +16,7 @@
 #   ./scripts/train/gen_arch_configs.sh GAME [OUTPUT_DIR]
 #   ./scripts/train/gen_arch_configs.sh GAME --sweep DIR ITERATIONS
 #
-#   GAME        dobutsu or minishogi
+#   GAME        dobutsu
 #   --sweep     all 64 block orders x 4, 8, 16 heads into DIR/configs, and the
 #               run lists DIR/list1.txt, DIR/list2.txt, DIR/step0.txt
 set -e
@@ -28,7 +28,6 @@ OUT=${2:-configs/${GAME}}
 # the second header line names the board; the rest of the header is the template's
 case $GAME in
     dobutsu) BOARD="Ported to the 3x4 board" GAME_TITLE="Dobutsu Shogi" ;;
-    minishogi) BOARD="Ported to the 5x5 board" GAME_TITLE="Minishogi" ;;
     *) echo "unknown game: $GAME" >&2; exit 1 ;;
 esac
 

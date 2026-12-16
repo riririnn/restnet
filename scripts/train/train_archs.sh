@@ -1,6 +1,6 @@
 #!/bin/bash
 # Train every architecture the ResTNet paper compares on 9x9 Go, one after
-# another, on one of our games: dobutsu (3x4) or minishogi (5x5).
+# another, on Dobutsu Shogi (3x4).
 #
 # The learning rate schedule is set in the configs, not here. All eleven get the
 # same one, which is what the comparison needs.
@@ -23,7 +23,7 @@
 # Usage:
 #   ./scripts/train/train_archs.sh GAME [ITERATIONS] [ARCH]...
 #
-#   GAME        dobutsu or minishogi; configs come from configs/GAME/
+#   GAME        dobutsu; configs come from configs/GAME/
 #   ITERATIONS  iterations per architecture (default 500, the paper's count)
 #   ARCH        which ones to run, e.g. RRTRRT 6R (default: all eleven)
 #
