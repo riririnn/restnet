@@ -149,8 +149,7 @@ class UsiEngine:
         for opt in options:
             key, _, value = opt.partition("=")
             self._send(f"setoption name {key} value {value}")
-        self._send("isready")
-        self._wait_for("readyok")
+        # isready comes with each game, in new_game
 
     def _send(self, line):
         if self.verbose:
@@ -179,6 +178,10 @@ class UsiEngine:
                 raise RuntimeError(f"timeout waiting for {token!r} from {self.name}")
 
     def new_game(self):
+        # isready before every game, as the shogi GUIs do: YaneuraOu clears its hash and
+        # search state there, and its usinewgame does nothing (engine.h, usi.cpp isready)
+        self._send("isready")
+        self._wait_for("readyok")
         self._send("usinewgame")
 
     def play(self, move, color):
