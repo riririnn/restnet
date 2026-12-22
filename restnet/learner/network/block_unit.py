@@ -216,6 +216,81 @@ class HandTransformerBlock(TransformerBlock):
         return x[:, :n], x[:, n:]
 
 
+class MSA_piece(MSA_rel):
+    """MSA_rel over 40 pieces. where (b, 40) holds each piece's place: 0 to 80 is a square,
+    81 to 156 is in hand, where the position bias is 0."""
+
+    def forward(self, x, where):
+        queries, keys, values = self.projq(x), self.projk(x), self.projv(x)
+        dots = torch.einsum("b h q d, b h k d -> b h q k", queries, keys) * self.scaling
+        bias = self.relative_bias_table[self.relative_index.view(81, 81)]
+        bias = F.pad(bias, (0, 0, 0, 76, 0, 76))
+        bias = bias[where.unsqueeze(2), where.unsqueeze(1)].permute(0, 3, 1, 2)
+        attn = self.attend(dots + bias)
+        x = torch.einsum("b h d i, b h i v -> b h d v", attn, values)
+        return self.out(self.rearrange_out(x))
+
+
+class PieceTransformerBlock(TransformerBlock):
+    """A T block over the 40 pieces of shogi, on the board or in hand. The empty squares
+    pass through unchanged."""
+
+    takes_pieces: torch.jit.Final[bool] = True
+
+    def MSA_type(self, emb_size_, n_head, drop):
+        return MSA_piece(
+            emb_size_, n_head, drop, self.input_channel_height, self.input_channel_width
+        )
+
+    def forward(self, x, hand, where):
+        if x.dim() == 4:
+            x = self.conv_to_token(x)
+        n = x.shape[1]
+        places = torch.cat([x, hand], dim=1)
+        index = where.unsqueeze(2).expand(-1, -1, x.shape[2])
+        x = places.gather(1, index)
+        x = x + self.MSA(self.ln1(x), where)
+        x = x + self.MLP(self.ln2(x))
+        places = places.scatter(1, index, x)
+        return places[:, :n], places[:, n:]
+
+
+class MSA_cross(MSA_rel):
+    """MSA_rel where the 81 squares ask and only the 40 pieces answer. where (b, 40) is as
+    in MSA_piece; the position bias is 0 for a piece in hand."""
+
+    def forward(self, x, pieces, where):
+        queries, keys, values = self.projq(x), self.projk(pieces), self.projv(pieces)
+        dots = torch.einsum("b h q d, b h k d -> b h q k", queries, keys) * self.scaling
+        bias = self.relative_bias_table[self.relative_index.view(81, 81)]
+        bias = F.pad(bias, (0, 0, 0, 76))
+        bias = bias[:, where].permute(1, 3, 0, 2)
+        attn = self.attend(dots + bias)
+        x = torch.einsum("b h d i, b h i v -> b h d v", attn, values)
+        return self.out(self.rearrange_out(x))
+
+
+class CrossTransformerBlock(TransformerBlock):
+    """A T block where every square looks only at the 40 pieces of shogi, on the board or
+    in hand. All 81 squares are updated; the tokens of the pieces in hand are not."""
+
+    takes_pieces: torch.jit.Final[bool] = True
+
+    def MSA_type(self, emb_size_, n_head, drop):
+        return MSA_cross(
+            emb_size_, n_head, drop, self.input_channel_height, self.input_channel_width
+        )
+
+    def forward(self, x, hand, where):
+        if x.dim() == 4:
+            x = self.conv_to_token(x)
+        index = where.unsqueeze(2).expand(-1, -1, x.shape[2])
+        pieces = torch.cat([x, hand], dim=1).gather(1, index)
+        x = x + self.MSA(self.ln1(x), self.ln1(pieces), where)
+        x = x + self.MLP(self.ln2(x))
+        return x, hand
+
+
 class MLP(nn.Module):
     def __init__(self, dim, hidden_dim, dropout):
         super(MLP, self).__init__()

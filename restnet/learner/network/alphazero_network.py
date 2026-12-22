@@ -2,8 +2,9 @@ import torch
 import torch.nn as nn
 import numpy as np
 from timm.models.layers import trunc_normal_
-from .embed_unit import EmbedNet, HandEmbed
+from .embed_unit import EmbedNet, HandEmbed, PieceEmbed
 from .block_unit import ResidualBlock, TransformerBlock, HandTransformerBlock
+from .block_unit import PieceTransformerBlock, CrossTransformerBlock
 from .policy_unit import TPolicyNetwork, PolicyNetwork, ShogiConvPolicyNetwork
 from .value_unit import TValueNetwork, ValueNetwork, BoardEvaluationNetwork
 
@@ -52,6 +53,8 @@ class AlphaZeroNetwork(nn.Module):
         self.embed = self.get_embed_net(embed_kernel_size)
         if "H" in blocks_type:
             self.hand_embed = HandEmbed(num_hidden_channels)
+        if "P" in blocks_type or "X" in blocks_type:
+            self.piece_embed = PieceEmbed(num_hidden_channels)
         self.blocks = nn.ModuleList(
             [self.get_backbone(blocktype) for blocktype in blocks_type.split("_")]
         )
@@ -77,9 +80,14 @@ class AlphaZeroNetwork(nn.Module):
                 self.input_channel_height,
                 self.input_channel_width,
             )
-        elif blocktype == "H":
-            assert self.game_name == "shogi", "block type H reads the 9x9 shogi input"
-            return HandTransformerBlock(
+        elif blocktype in ("H", "P", "X"):
+            assert self.game_name == "shogi", "H, P and X read the 9x9 shogi input"
+            block = {
+                "H": HandTransformerBlock,
+                "P": PieceTransformerBlock,
+                "X": CrossTransformerBlock,
+            }[blocktype]
+            return block(
                 self.num_hidden_channels,
                 self.num_hidden_channels * self.mlp_ratio,
                 self.num_head,
@@ -211,9 +219,13 @@ class AlphaZeroNetwork(nn.Module):
         # torch.jit.script decides hasattr when it compiles
         if hasattr(self, "hand_embed"):
             hand = self.hand_embed(state)
+        if hasattr(self, "piece_embed"):
+            hand, where = self.piece_embed(state)
         for block in self.blocks:
             if hasattr(block, "takes_hand"):
                 x, hand = block(x, hand)
+            elif hasattr(block, "takes_pieces"):
+                x, hand = block(x, hand, where)
             else:
                 x = block(x)
 
