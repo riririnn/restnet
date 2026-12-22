@@ -198,7 +198,7 @@ if __name__ == "__main__":
     for i in range(model.training_step, training_step_limit):
 
         model.network.train()
-        model.optimizer.zero_grad()
+        model.optimizer.zero_grad(set_to_none=True)
 
         features, label_policy, label_value, label_bv = next(data_loader_iterator)
         network_output = model.network(features.to(model.device))
@@ -237,7 +237,8 @@ if __name__ == "__main__":
         model.network.eval()
         features, label_policy, label_value, label_bv = next(test_data_loader_iterator)
 
-        network_output = model.network(features.to(model.device))
+        with torch.no_grad():
+            network_output = model.network(features.to(model.device))
         output_policy = network_output["policy_logit"]
         output_value = network_output["value"]
         output_bv = network_output["bv"] if use_bv else None
