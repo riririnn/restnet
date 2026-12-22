@@ -4,7 +4,7 @@ import numpy as np
 from timm.models.layers import trunc_normal_
 from .embed_unit import EmbedNet
 from .block_unit import ResidualBlock, TransformerBlock
-from .policy_unit import TPolicyNetwork, PolicyNetwork
+from .policy_unit import TPolicyNetwork, PolicyNetwork, ShogiConvPolicyNetwork
 from .value_unit import TValueNetwork, ValueNetwork, BoardEvaluationNetwork
 
 
@@ -88,6 +88,13 @@ class AlphaZeroNetwork(nn.Module):
             )
         elif policytype == "P":
             return PolicyNetwork(
+                self.num_hidden_channels,
+                self.input_channel_height,
+                self.input_channel_width,
+                self.action_size,
+            )
+        elif policytype == "CP":
+            return ShogiConvPolicyNetwork(
                 self.num_hidden_channels,
                 self.input_channel_height,
                 self.input_channel_width,

@@ -61,3 +61,34 @@ class PolicyNetwork(nn.Module):
         )
         x = self.fc(x)
         return x
+
+
+class ShogiConvPolicyNetwork(nn.Module):
+    """PolicyNetwork with its dense layer replaced by a 1x1 convolution (9x9 shogi).
+
+    The output is in the action order of shogi.h (convertAZ).
+    """
+
+    def __init__(self, num_channels, channel_height, channel_width, action_size):
+        super(ShogiConvPolicyNetwork, self).__init__()
+        if (channel_height, channel_width, action_size) != (9, 9, 139 * 81):
+            raise ValueError("nn_policy_type=CP supports 9x9 shogi only")
+        self.rearrange_to_conv = Rearrange(
+            "b (h w) c -> b c h w", h=channel_height, w=channel_width
+        )
+        self.conv = nn.Conv2d(num_channels, 139, 1)
+        self.bn = nn.BatchNorm2d(139)
+        self.out = nn.Conv2d(139, 139, 1)
+
+    def forward(self, x):
+        if x.dim() == 3:
+            x = self.rearrange_to_conv(x)
+        x = self.conv(x)
+        x = self.bn(x)
+        x = F.relu(x)
+        x = self.out(x)
+        # drops: piece (7) * 81 + square dropped on
+        drops = x[:, :7].flatten(1)
+        # moves: 567 + square moved from * 132 + direction and promotion (132)
+        moves = x[:, 7:].permute(0, 2, 3, 1).flatten(1)
+        return torch.cat([drops, moves], dim=1)
