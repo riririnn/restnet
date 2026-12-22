@@ -81,8 +81,21 @@ class Model:
             restnet_py.get_nn_num_heads(),
         )
         self.network.to(self.device)
+        params = self.network.parameters()
+        # QK_INIT_STD=0.0625 trains the Q and K projections without weight decay, starting
+        # from that std instead of 0.02; set it again when resuming
+        if "QK_INIT_STD" in os.environ:
+            rest, qk = [], []
+            for name, param in self.network.named_parameters():
+                (qk if ".projq." in name or ".projk." in name else rest).append(param)
+            assert qk, "QK_INIT_STD is set but the network has no T block"
+            with torch.no_grad():
+                for param in qk:
+                    param.mul_(float(os.environ["QK_INIT_STD"]) / 0.02)
+            params = [{"params": rest}, {"params": qk, "weight_decay": 0.0}]
+            eprint(f"{len(qk)} Q and K tensors: no weight decay, std {qk[0].std().item()}")
         self.optimizer = optim.SGD(
-            self.network.parameters(),
+            params,
             lr=restnet_py.get_learning_rate(),
             momentum=restnet_py.get_momentum(),
             weight_decay=restnet_py.get_weight_decay(),
@@ -98,7 +111,8 @@ class Model:
             self.training_step = snapshot["training_step"]
             self.network.load_state_dict(snapshot["network"])
             self.optimizer.load_state_dict(snapshot["optimizer"])
-            self.optimizer.param_groups[0]["lr"] = restnet_py.get_learning_rate()
+            for group in self.optimizer.param_groups:
+                group["lr"] = restnet_py.get_learning_rate()
             self.scheduler.load_state_dict(snapshot["scheduler"])
 
         # for multi-gpu
