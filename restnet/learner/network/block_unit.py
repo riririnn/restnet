@@ -179,6 +179,43 @@ class MSA_rel(nn.Module):
         return x
 
 
+class MSA_hand(MSA_rel):
+    """MSA_rel over the squares and 14 tokens for the pieces in hand. The position bias
+    is 0 for a piece in hand, because it has no square."""
+
+    def forward(self, x):
+        queries, keys, values = self.projq(x), self.projk(x), self.projv(x)
+        dots = torch.einsum("b h q d, b h k d -> b h q k", queries, keys) * self.scaling
+        relative_bias = self.relative_bias_table.gather(
+            0, self.relative_index.repeat(1, self.num_heads)
+        )
+        relative_bias = self.rearrange_rel(relative_bias)
+        attn = self.attend(dots + F.pad(relative_bias, (0, 14, 0, 14)))
+        x = torch.einsum("b h d i, b h i v -> b h d v", attn, values)
+        return self.out(self.rearrange_out(x))
+
+
+class HandTransformerBlock(TransformerBlock):
+    """A T block that also takes the tokens of the pieces in hand (HandEmbed) and hands
+    them on to the next one. The R blocks in between do not see them."""
+
+    takes_hand: torch.jit.Final[bool] = True
+
+    def MSA_type(self, emb_size_, n_head, drop):
+        return MSA_hand(
+            emb_size_, n_head, drop, self.input_channel_height, self.input_channel_width
+        )
+
+    def forward(self, x, hand):
+        if x.dim() == 4:
+            x = self.conv_to_token(x)
+        n = x.shape[1]
+        x = torch.cat([x, hand], dim=1)
+        x = x + self.MSA(self.ln1(x))
+        x = x + self.MLP(self.ln2(x))
+        return x[:, :n], x[:, n:]
+
+
 class MLP(nn.Module):
     def __init__(self, dim, hidden_dim, dropout):
         super(MLP, self).__init__()

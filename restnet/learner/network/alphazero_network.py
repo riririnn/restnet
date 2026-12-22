@@ -2,8 +2,8 @@ import torch
 import torch.nn as nn
 import numpy as np
 from timm.models.layers import trunc_normal_
-from .embed_unit import EmbedNet
-from .block_unit import ResidualBlock, TransformerBlock
+from .embed_unit import EmbedNet, HandEmbed
+from .block_unit import ResidualBlock, TransformerBlock, HandTransformerBlock
 from .policy_unit import TPolicyNetwork, PolicyNetwork, ShogiConvPolicyNetwork
 from .value_unit import TValueNetwork, ValueNetwork, BoardEvaluationNetwork
 
@@ -50,6 +50,8 @@ class AlphaZeroNetwork(nn.Module):
         self.value_type = value_type
 
         self.embed = self.get_embed_net(embed_kernel_size)
+        if "H" in blocks_type:
+            self.hand_embed = HandEmbed(num_hidden_channels)
         self.blocks = nn.ModuleList(
             [self.get_backbone(blocktype) for blocktype in blocks_type.split("_")]
         )
@@ -69,6 +71,15 @@ class AlphaZeroNetwork(nn.Module):
             return ResidualBlock(self.num_hidden_channels, self.input_channel_height)
         elif blocktype == "T":
             return TransformerBlock(
+                self.num_hidden_channels,
+                self.num_hidden_channels * self.mlp_ratio,
+                self.num_head,
+                self.input_channel_height,
+                self.input_channel_width,
+            )
+        elif blocktype == "H":
+            assert self.game_name == "shogi", "block type H reads the 9x9 shogi input"
+            return HandTransformerBlock(
                 self.num_hidden_channels,
                 self.num_hidden_channels * self.mlp_ratio,
                 self.num_head,
@@ -197,8 +208,14 @@ class AlphaZeroNetwork(nn.Module):
 
     def forward(self, state):
         x = self.embed(state)
+        # torch.jit.script decides hasattr when it compiles
+        if hasattr(self, "hand_embed"):
+            hand = self.hand_embed(state)
         for block in self.blocks:
-            x = block(x)
+            if hasattr(block, "takes_hand"):
+                x, hand = block(x, hand)
+            else:
+                x = block(x)
 
         policy_logit = self.policy(x)
         policy = torch.softmax(policy_logit, dim=1)
