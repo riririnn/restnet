@@ -35,7 +35,11 @@ usi_matches_server/
 mdfolder/
 gpw_paper/
 gpw_abstract/
-attention/
+/attention/
 /latexmkrc
 /*.jpg
 /*.pdf
+
+# ignore it(these are not relevant in restnet project)
+ais 
+ai2
