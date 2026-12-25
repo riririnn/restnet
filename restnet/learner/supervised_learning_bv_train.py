@@ -21,13 +21,15 @@ def eprint(*args, **kwargs):
 
 
 class MinizeroDataset(IterableDataset):
-    def __init__(self, conf_file_name, train_data_dir):
+    def __init__(self, conf_file_name, train_data_dir, start_step=0):
 
+        self.start_step = start_step
         self.data_loader = restnet_py.DataLoader(conf_file_name)
         self.data_loader.load_data_from_env_file(train_data_dir)
 
     def __iter__(self):
-        self.data_loader.seed(get_worker_info().id)
+        # a resumed training must not draw the first positions again
+        self.data_loader.seed(self.start_step + get_worker_info().id)
         use_bv = restnet_py.get_nn_bv_flag()
         while True:
             result_dict = (
@@ -184,7 +186,7 @@ if __name__ == "__main__":
 
     if model.network is None:
         model.load_model(training_dir, model_file)
-    dataset = MinizeroDataset(conf_file_name, train_data_dir)
+    dataset = MinizeroDataset(conf_file_name, train_data_dir, model.training_step)
     data_loader = DataLoader(
         dataset, batch_size=restnet_py.get_batch_size(), num_workers=4
     )
